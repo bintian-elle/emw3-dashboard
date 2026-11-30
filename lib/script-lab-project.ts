@@ -12,6 +12,8 @@ export interface ScriptLabProject {
   brand: string;
   product: string;
   workspace: {
+    videoBrief?: string;
+    approvedProductClaims?: string[];
     candidates: ScriptLabCandidate[];
     variables: { name: LocalizedText; values: LocalizedText[] }[];
     sellingPoints: { code: string; name: string; original: string; pain?: LocalizedText }[];

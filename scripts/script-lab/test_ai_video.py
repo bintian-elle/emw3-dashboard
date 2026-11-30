@@ -16,13 +16,14 @@ class ParallelBatchTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.workdir = Path(folder.name)
-        for name in ("PROMPT.md", "COMPLIANCE_SELF_CHECK_PROMPT.md"):
-            (self.workdir / name).write_text("test", encoding="utf-8")
-        self.job = {"payload": {
-            "project_name": "Biceek", "batch_id": "batch", "run_id": "run",
+        self.job = {"project_slug": "test-project", "payload": {
+            "project_name": "Test project", "batch_id": "batch", "run_id": "run",
             "rule_version": "1", "mode": "script", "include_storyboard": False,
-            "items": [{"item_id": str(number)} for number in range(1, 5)],
-            "output_count": 4, "rules": {"active_constraints": []},
+            "items": [{"item_id": str(number), "selected_elements": []} for number in range(1, 5)],
+            "output_count": 4, "rules": {
+                "active_constraints": [],
+                "variables": [{"dimension": "MKT", "code": code} for code in ("DE", "NL")],
+            },
         }}
 
     def run_batch(self, infer, update):
@@ -37,6 +38,21 @@ class ParallelBatchTest(unittest.TestCase):
             worker.run_job(self.job, self.workdir)
             trends.assert_called_once_with("DE")
 
+    def test_capabilities_are_scoped_by_stage_and_platform(self):
+        self.assertIn("# TikTok Strategist", worker.agent_prompt("script", platform="TT"))
+        self.assertNotIn("# TikTok Strategist", worker.agent_prompt("script", platform="IG"))
+        self.assertIn("# Short-Video Editing Coach", worker.agent_prompt("storyboard"))
+        self.assertNotIn("# Short-Video Editing Coach", worker.agent_prompt("audit"))
+
+    def test_payload_must_match_queue_project_and_output_contract(self):
+        self.job["payload"]["project_id"] = "different-project"
+        with self.assertRaisesRegex(ValueError, "invalid_request"):
+            worker.run_job(self.job, self.workdir)
+        self.job["payload"]["project_id"] = self.job["project_slug"]
+        self.job["payload"]["output_contract"] = "unsupported-format"
+        with self.assertRaisesRegex(ValueError, "invalid_request"):
+            worker.run_job(self.job, self.workdir)
+
     def test_two_items_overlap_and_results_follow_submission_order(self):
         pair = Barrier(2, timeout=5)
         second_done = Event()
@@ -46,6 +62,7 @@ class ParallelBatchTest(unittest.TestCase):
 
         def infer(job, folder, prompt, context, schema):
             nonlocal active, peak
+            self.assertEqual(context["rules"]["variables"], [{"dimension": "MKT", "code": "DE"}])
             number = context["items"][0]["item_id"]
             with lock:
                 active += 1

@@ -4,7 +4,7 @@ import { queryScriptLab } from "./script-lab-store";
 import type { VideoBatch, VideoJob, VideoMode } from "./script-lab-video-jobs";
 
 type Visibility = "public" | "internal";
-type RequestPayload = { run_id: string; batch_id: string; mode: VideoMode; output_count: number };
+type RequestPayload = { project_id: string; run_id: string; batch_id: string; mode: VideoMode; output_count: number };
 const visible = (visibility: Visibility) => visibility === "public" ? "AND p.is_published" : "";
 const columns = `j.id, j.batch_id, j.mode, j.status, j.stage, j.requested_name, j.submitted_at, j.started_at, j.finished_at,
   j.total, j.processed, j.error_code,
@@ -39,9 +39,9 @@ export async function enqueueVideoJob(payload: RequestPayload, actor: { email: s
   const [job] = await queryScriptLab<VideoJob>(
     `INSERT INTO script_lab.video_jobs AS j (id, project_slug, batch_id, mode, requested_by, requested_name, payload, total)
      SELECT $1::uuid, p.slug, $2::uuid, $3, $4, $5, $6::jsonb, $7::int
-     FROM script_lab.projects p WHERE p.slug='biceek' ${visible(visibility)}
+     FROM script_lab.projects p WHERE p.slug=$8 ${visible(visibility)}
      RETURNING ${columns}, 0::int AS queue_position, true AS can_cancel`,
-    [payload.run_id, payload.batch_id, payload.mode, actor.email, actor.name, JSON.stringify(payload), String(payload.output_count)],
+    [payload.run_id, payload.batch_id, payload.mode, actor.email, actor.name, JSON.stringify(payload), String(payload.output_count), payload.project_id],
   );
   return job;
 }
@@ -97,8 +97,8 @@ export async function loadVideoJob(jobId: string, visibility: Visibility) {
 }
 
 export async function loadVideoSourcePayload(batchId: string, visibility: Visibility) {
-  const [row] = await queryScriptLab<{ payload: Record<string, unknown> }>(
-    `SELECT j.payload FROM script_lab.video_jobs j JOIN script_lab.projects p ON p.slug=j.project_slug
+  const [row] = await queryScriptLab<{ payload: Record<string, unknown> & Pick<RequestPayload, "project_id"> }>(
+    `SELECT j.payload || jsonb_build_object('project_id', p.slug) AS payload FROM script_lab.video_jobs j JOIN script_lab.projects p ON p.slug=j.project_slug
      WHERE p.slug='biceek' ${visible(visibility)} AND j.batch_id=$1::uuid AND j.mode='script' AND j.status='completed'`,
     [batchId],
   );

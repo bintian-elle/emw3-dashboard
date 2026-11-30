@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Process the Biceek Script Lab queue on EC2 using the existing Codex login."""
+"""Process the project-scoped Script Lab queue on EC2 using the existing Codex login."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -34,25 +34,26 @@ def database(sql):
     return [json.loads(line) for line in result.stdout.splitlines() if line.strip()]
 
 
-def claim():
+def claim(project_id=None):
     lease = str(uuid.uuid4())
+    project_filter = f"AND q.project_slug={sql_literal(project_id)}" if project_id else ""
     try:
         rows = database(f"""
           BEGIN;
           SELECT pg_advisory_xact_lock(60419, 20261120);
           UPDATE script_lab.video_jobs SET status='failed', stage='failed', error_code='worker_timeout',
             finished_at=now(), events=events || jsonb_build_array(jsonb_build_object('at',now(),'stage','failed'))
-            WHERE project_slug='biceek' AND status='running' AND heartbeat_at < now() - interval '20 minutes';
+            WHERE status='running' AND heartbeat_at < now() - interval '20 minutes';
           WITH next_job AS (
-            SELECT id FROM script_lab.video_jobs
-            WHERE project_slug='biceek' AND status='queued'
-              AND NOT EXISTS (SELECT 1 FROM script_lab.video_jobs WHERE project_slug='biceek' AND status='running')
-            ORDER BY submitted_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+            SELECT q.id FROM script_lab.video_jobs q
+            WHERE q.status='queued' {project_filter}
+              AND NOT EXISTS (SELECT 1 FROM script_lab.video_jobs r WHERE r.project_slug=q.project_slug AND r.status='running')
+            ORDER BY q.submitted_at,q.id LIMIT 1 FOR UPDATE SKIP LOCKED
           ), updated AS (
             UPDATE script_lab.video_jobs j SET status='running', stage='validating', lease_id='{lease}'::uuid,
               started_at=now(), heartbeat_at=now(),
               events=events || jsonb_build_array(jsonb_build_object('at',now(),'stage','validating','processed',0))
-            FROM next_job WHERE j.id=next_job.id RETURNING j.id,j.lease_id,j.payload
+            FROM next_job WHERE j.id=next_job.id RETURNING j.id,j.lease_id,j.project_slug,j.payload
           ) SELECT row_to_json(updated) FROM updated;
           COMMIT;
         """)
@@ -277,7 +278,7 @@ def infer(job, workdir, prompt, context, schema, *, effort="medium"):
                    "-c", f'model_reasoning_effort="{effort}"', "--ephemeral", "--sandbox", "read-only",
                    "--skip-git-repo-check", "--output-schema", str(contract), "--output-last-message", str(target), "-"]
         deadline = time.monotonic() + 360
-        with subprocess.Popen(command, cwd=workdir, stdin=subprocess.PIPE, text=True,
+        with subprocess.Popen(command, cwd=workdir or folder, stdin=subprocess.PIPE, text=True,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True) as process:
             try:
                 while True:
@@ -314,14 +315,14 @@ def combination_elements(item, payload):
             for value in item["selected_elements"] + item.get("resolved_elements",[])]
 
 
-def storyboard_approved(item):
+def storyboard_approved(project_id, item):
     approval_id = item.get("approval_id")
     if not isinstance(approval_id, str) or not approval_id.isdecimal():
         return False
     rows = database(f"""
       SELECT row_to_json(r) FROM (
         SELECT id::text, decision FROM script_lab.script_reviews
-        WHERE project_slug='biceek' AND batch_id={sql_literal(item['source_script_batch_id'])}
+        WHERE project_slug={sql_literal(project_id)} AND batch_id={sql_literal(item['source_script_batch_id'])}
           AND script_id={sql_literal(item['script_id'])} AND script_revision={sql_literal(item['script_revision'])}
         ORDER BY id DESC LIMIT 1
       ) r;
@@ -420,6 +421,8 @@ def audit_context(context):
         "selected_variables":[rule for rule in rules.get("variables", [])
                               if (rule["dimension"], rule["code"]) in codes],
         "approved_script":item.get("script"),
+        "approved_product_claims":context.get("approved_product_claims", []),
+        "project_instructions":context.get("project_instructions"),
         "project_evidence":context.get("project_evidence"),
     }
 
@@ -491,7 +494,7 @@ def audit_artifacts(job, workdir, prompt, context, artifacts, progress):
 def generate_integrated_storyboard(job, workdir, prompt, context, item, script, progress):
     duration = storyboard_duration({"script":script})
     request = {**context, "mode":"storyboard", "target_duration_seconds":duration,
-               "items":[{"item_id":item["item_id"], "script_id":script["id"],
+               "items":[{**item, "script_id":script["id"],
                          "script_revision":script["revision"], "script":script}]}
     progress("storyboarding")
     artifact = infer(job, workdir, prompt, request, STORYBOARD_SCHEMA)
@@ -501,20 +504,40 @@ def generate_integrated_storyboard(job, workdir, prompt, context, item, script, 
     return artifact
 
 
-def run_job(job, workdir):
+AGENT_DIR = Path(__file__).resolve().parent / "agents"
+OUTPUT_CONTRACT = "script-lab-v1"
+
+
+def agent_prompt(stage, *, platform=None):
+    prompt = (AGENT_DIR / "ai-video.md").read_text(encoding="utf-8")
+    role = {
+        "script": "Write the hook, body and CTA using the selected creative variables.",
+        "storyboard": "Turn the supplied script revision into timed, shootable scenes.",
+        "audit": "Review the artifacts against supplied rules, claims and approved material. Return evidence-based checks for every applicable constraint.",
+    }[stage]
+    parts = [prompt, role]
+    if stage == "script" and platform == "TT":
+        parts.append((AGENT_DIR / "tiktok-strategist.md").read_text(encoding="utf-8"))
+    if stage == "storyboard":
+        parts.append((AGENT_DIR / "short-video-editing-coach.md").read_text(encoding="utf-8"))
+    return "\n\n".join(parts)
+
+
+def run_job(job, workdir, *, max_workers=2):
     payload = job["payload"]
-    script_mode = payload["mode"] == "script"
-    prompt = (workdir / ("PROMPT.md" if script_mode else "STORYBOARD_PROMPT.md")).read_text(encoding="utf-8")
-    audit_prompt = (workdir / "COMPLIANCE_SELF_CHECK_PROMPT.md").read_text(encoding="utf-8")
-    if payload["project_name"] != "Biceek" or len(payload["items"]) != payload["output_count"]:
+    project_id = job["project_slug"]
+    if (payload.get("project_id", project_id) != project_id
+            or payload.get("output_contract", OUTPUT_CONTRACT) != OUTPUT_CONTRACT
+            or payload["mode"] not in {"script", "storyboard"}
+            or len(payload["items"]) != payload["output_count"]):
         raise ValueError("invalid_request")
+    script_mode = payload["mode"] == "script"
+    audit_prompt = agent_prompt("audit")
     auto_storyboard = script_mode and payload.get("include_storyboard", True) is True
-    if auto_storyboard:
-        prompt += "\n本轮先写剧本，运行器随后自动生成分镜，无需等待人工审核。"
-        board_prompt = (workdir / "STORYBOARD_PROMPT.md").read_text(encoding="utf-8") + (
-            "\n本轮由同批自动触发。使用输入中刚生成并完成程序检查的剧本快照，"
-            "本轮没有人工审核记录，不要要求 approval_id，也不要声称人工通过。"
-        )
+    board_prompt = agent_prompt("storyboard") + (
+        "\nFor automatic storyboards, use the script snapshot generated in this batch. "
+        "Do not claim it has received human approval."
+    )
     job = {**job, "stop": Event()}
     references = {}
     reference_lock = Lock()
@@ -554,7 +577,7 @@ def run_job(job, workdir):
                 progress("researching")
                 load_reference(market)
             else:
-                if not storyboard_approved(item):
+                if not storyboard_approved(project_id, item):
                     raise ValueError("approval_changed")
                 market = None
                 language = item["script"].get("language", "de")
@@ -562,10 +585,19 @@ def run_job(job, workdir):
                 "google_trends":references.get(market), "instagram":"unavailable", "tiktok_details":"unavailable",
                 "project_context":"Use the supplied baseline and rule evidence; unverified facts must stay pending.",
             }}
+            if script_mode:
+                rules = payload["rules"]
+                context["selected_elements"] = item["selected_elements"]
+                context["rules"] = {
+                    **rules,
+                    "variables": [rule for rule in rules["variables"]
+                                  if values.get(rule["dimension"]) == rule["code"]],
+                }
             if not script_mode:
                 context["target_duration_seconds"] = storyboard_duration(item)
             kind = payload["mode"]
             progress("generating")
+            prompt = agent_prompt("script", platform=values.get("PLT")) if script_mode else agent_prompt("storyboard")
             artifact = infer(job, workdir, prompt, context, SCRIPT_SCHEMA if script_mode else STORYBOARD_SCHEMA)
             artifacts = {kind:artifact}
             repair_prohibited_terms(job, workdir, context, artifacts)
@@ -605,7 +637,7 @@ def run_job(job, workdir):
                                                   "compliance_in_script":True})
                 output["scripts"].append(script)
             else:
-                if not storyboard_approved(item):
+                if not storyboard_approved(project_id, item):
                     raise ValueError("approval_changed")
                 output["storyboards"].append({"id":artifact_id, "revision":revision, "script_id":item["script_id"],
                     "script_revision":item["script_revision"], "storyboard":artifact, "compliance":report, "compliance_failed":not bool(report)})
@@ -628,7 +660,7 @@ def run_job(job, workdir):
     output = {"scripts":[], "storyboards":[], "errors":[]}
     outcomes = [None] * len(payload["items"])
     failure = None
-    with ThreadPoolExecutor(max_workers=2) as executor:
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
         futures = {executor.submit(run_item, index, item):index for index, item in enumerate(payload["items"])}
         for future in as_completed(futures):
             if future.cancelled():
@@ -657,14 +689,16 @@ def run_job(job, workdir):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
-    parser.add_argument("--prompt-dir", type=Path, default=Path.home() / "work/emw3-anc/video")
+    parser.add_argument("--parallel-items", type=int, choices=(1, 2), default=1)
+    parser.add_argument("--project", help="Only claim tasks for this project ID")
+    parser.add_argument("--prompt-dir", type=Path, help="Override the isolated model working directory")
     options = parser.parse_args()
     while True:
-        job = claim()
+        job = claim(options.project)
         if job:
             try:
                 try:
-                    run_job(job, options.prompt_dir)
+                    run_job(job, options.prompt_dir, max_workers=options.parallel_items)
                 except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError):
                     update(job, "failed", 0, error="worker_error")
             except JobCancelled:

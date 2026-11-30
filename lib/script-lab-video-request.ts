@@ -59,6 +59,10 @@ export async function prepareScriptLabVideoRequest(input: string[] | { sourceScr
   }).join(" × ")) as [string, string];
   return { payload: {
     schema_version: 1,
+    output_contract: "script-lab-v1",
+    project_id: project.slug,
+    project_instructions: project.workspace.videoBrief ?? null,
+    approved_product_claims: project.workspace.approvedProductClaims ?? [],
     project_name: project.brand,
     product_name: project.product,
     run_id: runId,
