@@ -1,0 +1,14 @@
+[Unit]
+Description=Notify the Script Lab owner about TikTok Top Ads refresh
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/work/bintian/emw3-dashboard
+ExecStart=/bin/bash /home/ubuntu/.local/share/script-lab/top-ads-worker/notify-top-ads-refresh.sh
+Restart=on-failure
+RestartSec=5min
+UMask=0077

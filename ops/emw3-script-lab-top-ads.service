@@ -1,0 +1,14 @@
+[Unit]
+Description=Refresh Biceek Script Lab UK TikTok Top Ads
+Wants=network-online.target
+After=network-online.target
+OnFailure=emw3-script-lab-top-ads-notify.service
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/.local/share/script-lab/top-ads-worker
+Environment=SCRIPT_LAB_FFMPEG=/home/ubuntu/.local/share/script-lab/top-ads-worker/ffmpeg
+ExecStart=/bin/bash /home/ubuntu/.local/share/script-lab/top-ads-worker/refresh-uk-top-ads.sh
+TimeoutStartSec=65min
+UMask=0077

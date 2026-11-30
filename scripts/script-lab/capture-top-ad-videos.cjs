@@ -10,10 +10,21 @@ const base = `http://127.0.0.1:${port}`;
 const anchor = 'a[href*="/creativecenter/topads/"]';
 
 async function main() {
+  if (process.argv[2] === "--close-browser") {
+    const version = await (await fetch(base + "/json/version", { signal: AbortSignal.timeout(8000) })).json();
+    const browser = new WebSocket(version.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      browser.addEventListener("open", () => browser.send(JSON.stringify({ id: 1, method: "Browser.close" })), { once: true });
+      browser.addEventListener("close", resolve, { once: true });
+      browser.addEventListener("error", reject, { once: true });
+    });
+    return;
+  }
   const ids = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
   if (!Array.isArray(ids) || !ids.length || ids.some(id => !/^\d{15,24}$/.test(id))) throw Error("Invalid ad ids");
   const tabs = await (await fetch(base + "/json/list", { signal: AbortSignal.timeout(8000) })).json();
   const tab = tabs.find(tab => tab.type === "page" &&
+    (!process.env.SCRIPT_LAB_TOP_ADS_TAB_ID || tab.id === process.env.SCRIPT_LAB_TOP_ADS_TAB_ID) &&
     tab.url.startsWith("https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/en") &&
     ["GB", "7"].every((value, index) => new URL(tab.url).searchParams.get(index ? "period" : "region") === value));
   if (!tab) throw Error("Open the authenticated UK last-7-days desktop Top Ads tab");
@@ -65,18 +76,43 @@ async function main() {
           return {x:r.left+r.width/2,y:r.top+Math.min(r.height/2,180)};
         })()`);
         if (!point) { console.error(id, "card missing"); continue; }
-        await move(point.x, point.y);
-        let media;
-        for (let attempt = 0; attempt < 8 && !media; attempt++) {
-          await sleep(500);
-          media = await ev(`(() => {
+        const sourceInCard = `(() => {
             const c=${findCard(id)}; const v=c?.querySelector("video");
-            if(!v||v.paused||v.currentTime<=0||!v.currentSrc.startsWith("https://"))return null;
-            return {src:v.currentSrc,duration:Number.isFinite(v.duration)?v.duration:null};
+            const src=v?.currentSrc||v?.src;
+            if(!src?.startsWith("https://"))return null;
+            return {src,duration:Number.isFinite(v.duration)?v.duration:null};
+          })()`;
+        const waitForSource = async (attempts) => {
+          for (let attempt = 0; attempt < attempts; attempt++) {
+            await sleep(650);
+            const media = await ev(sourceInCard);
+            if (media) return media;
+          }
+        };
+        await move(point.x, point.y);
+        let media = await waitForSource(5);
+        if (!media) {
+          const play = await ev(`(() => {
+            const c=${findCard(id)};
+            const e=c&&[...c.querySelectorAll('img,[style*="background-image"]')].find(e=>e.getBoundingClientRect().width>100);
+            if(!e)return null;
+            const r=e.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+            const hit=document.elementFromPoint(x,y);
+            if(!hit||!c.contains(hit)||hit.closest('a'))return null;
+            return {x,y};
           })()`);
+          if (play) {
+            await call("Input.dispatchMouseEvent", { ...play, type: "mousePressed", button: "left", clickCount: 1 });
+            await call("Input.dispatchMouseEvent", { ...play, type: "mouseReleased", button: "left", clickCount: 1 });
+            media = await waitForSource(9);
+            if (!media) {
+              await call("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+              await call("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            }
+          }
         }
         if (media) process.stdout.write(JSON.stringify({ id, ...media }) + "\n");
-        else console.error(id, "hover did not start a video in the card");
+        else console.error(id, "hover did not expose a video source in the card");
       } catch (error) { console.error(id, error.message); }
     }
   } finally { socket.close(); }

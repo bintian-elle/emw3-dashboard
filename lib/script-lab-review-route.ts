@@ -1,5 +1,6 @@
 import { listExamples, saveExamples } from "./script-lab-examples";
-import { randomUUID } from "node:crypto";
+import { googleVideoExampleBatch } from "./script-lab-video-example";
+import { createHash, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { sameComplianceTarget } from "./script-lab-compliance";
 import { currentComplianceTarget, parsePreviewCompliance, readPreviewCompliance, registerPreviewStoryboards, savePreviewCompliance } from "./script-lab-compliance-preview";
@@ -81,6 +82,19 @@ export async function postReview(request: NextRequest, visibility: Visibility) {
     }
     if (body.action === "save_example" || body.action === "remove_example") {
       const batchId = body.batch_id;
+      if (batchId === googleVideoExampleBatch && body.action === "remove_example") {
+        const ids = Array.isArray(body.script_ids) ? body.script_ids : [body.script_id];
+        const examples = (await listExamples(visibility)).filter(example =>
+          example.batch_id === googleVideoExampleBatch && ids.includes(example.script_id));
+        if (!examples.length || examples.length !== ids.length) return reply({ error: "invalid_request" }, 400);
+        const entries = examples.map(example => ({
+          script_id: example.script_id,
+          script_revision: createHash("sha256").update(example.script_id).digest("hex"),
+          note: JSON.stringify(example.title),
+        }));
+        const rows = await saveExamples(`example:${batchId}`, entries, false, actor, visibility);
+        return rows.length === entries.length ? reply({ saved: true }) : reply({ error: "unavailable" }, 503);
+      }
       if (typeof batchId !== "string" || (batchId !== reviewBatchId && !videoIdPattern.test(batchId))) return reply({ error: "invalid_batch" }, 400);
       const batch = batchId === reviewBatchId ? undefined : await loadVideoBatch(batchId, visibility);
       const scripts = batch?.scripts ?? (batchId === reviewBatchId ? sampleScriptBatch.scripts : []);

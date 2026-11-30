@@ -60,24 +60,36 @@ def validate(snapshot, allow_partial=False, daily_refresh=False):
                         analysisBasis=analysis.get("basis", "video"))
         if valid_metrics or not allow_partial:
             item["metrics"] = [dict(label=key, value=value) for key, value in valid_metrics.items()]
+        if isinstance(row.get("video"), dict):
+            media = row["video"]
+            direct = urlsplit(media.get("src", ""))
+            if direct.scheme != "https" or not (direct.hostname or "").endswith(".tiktokcdn.com") or direct.username or direct.password:
+                raise ValueError(f"Invalid video source for rank {rank}")
+            item["video"] = media["src"]
+            if isinstance(media.get("duration"), (float, int)) and 0 < media["duration"] <= 600:
+                item["durationSeconds"] = media["duration"]
         items.append(item)
     return checked, items
 
 
-def publish(checked, items, allow_partial=False, daily_refresh=False):
+def publish(checked, items, allow_partial=False, daily_refresh=False, complete=False):
     expires = checked + timedelta(days=7)
     encoded = json.dumps(items, ensure_ascii=False).encode().hex()
     expire_previous = f"""UPDATE script_lab.trend_references SET expires_at = LEAST(expires_at, now())
 WHERE item->>'kind' = 'ad' AND item->>'source' = 'tiktok' AND item->>'market' = 'GB'
   AND item->>'coverageHours' = '168' AND checked_at <= '{checked.isoformat()}'::timestamptz;"""
     replacement = """script_lab.trend_references.item || (excluded.item - 'title')""" if allow_partial else "excluded.item"
+    if daily_refresh:
+        replacement = """script_lab.trend_references.item || jsonb_strip_nulls(jsonb_build_object(
+          'rank', excluded.item->'rank', 'metrics', excluded.item->'metrics',
+          'video', excluded.item->'video', 'durationSeconds', excluded.item->'durationSeconds'))"""
     preserve_metrics = """|| jsonb_build_object('metrics', CASE
       WHEN excluded.item->'metrics' = '[]'::jsonb THEN script_lab.trend_references.item->'metrics'
-      ELSE excluded.item->'metrics' END)""" if allow_partial else ""
+      ELSE excluded.item->'metrics' END)""" if allow_partial and not daily_refresh else ""
     sql = f"""
 BEGIN;
 SELECT pg_advisory_xact_lock(60419, 20261123);
-{"" if allow_partial and not daily_refresh else expire_previous}
+{expire_previous if not allow_partial or (daily_refresh and complete) else ""}
 INSERT INTO script_lab.trend_references (id, item, checked_at, expires_at)
 SELECT item->>'id', jsonb_build_object('metrics', '[]'::jsonb) || item, '{checked.isoformat()}'::timestamptz, '{expires.isoformat()}'::timestamptz
 FROM jsonb_array_elements(convert_from(decode('{encoded}','hex'),'UTF8')::jsonb) AS rows(item)
@@ -98,7 +110,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         merge = args.allow_partial or args.daily_refresh
-        publish(*validate(json.load(sys.stdin), merge, args.daily_refresh), allow_partial=merge, daily_refresh=args.daily_refresh)
+        snapshot = json.load(sys.stdin)
+        publish(*validate(snapshot, merge, args.daily_refresh), allow_partial=merge,
+                daily_refresh=args.daily_refresh, complete=snapshot.get("complete", False))
     except (ValueError, KeyError, TypeError) as error:
         print(f"Top Ads snapshot rejected: {error}", file=sys.stderr)
         raise SystemExit(2)

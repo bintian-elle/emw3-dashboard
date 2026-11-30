@@ -2,7 +2,7 @@
 import argparse,asyncio,json,time,re
 from pathlib import Path
 from anc_bridge.sdk import SafeCodex,native_config,NativeControlResult
-from staged_generation import generation_plan,stage_input,merge_reports,analysis_prompt_contents,visual_analysis_instructions,validate_stage_result
+from staged_generation import generation_plan,stage_input,merge_reports,analysis_prompt_contents,visual_analysis_instructions,validate_stage_result,normalize_dataset_references,discard_out_of_scope_datasets
 BRAND=Path('/home/ubuntu/work/emw3-anc/bluevua')
 THREAD='01a15a87-c768-7fa3-a874-28123fc46413'
 def save(path,value):
@@ -38,7 +38,7 @@ async def run_staged(root,job):
    if not output.exists():
     save(stage_root/'input.json',stage_job)
     async with semaphore:await run(stage_root,parent=root,parallel=parallel)
-   result=json.loads(output.read_text())
+   result=discard_out_of_scope_datasets(stage_job,json.loads(output.read_text()))
    try:validate_stage_result(stage_job,result);return result
    except ValueError:
     if attempt:raise
@@ -100,7 +100,7 @@ async def run(root,parent=None,parallel=False):
     elif event.method=='turn/completed':completed=getattr(event.payload.turn.status,'value',event.payload.turn.status)=='completed'
    if not completed or not finals:raise RuntimeError('No complete preview; recover the saved native turn')
    raw='\n'.join(finals)
-  result=json.loads(re.sub(r'^```(?:json)?\s*|\s*```$','',raw.strip()));save(root/'result.json',result);save(state_path,{**state,'status':'completed'});emit('completed')
+  result=json.loads(re.sub(r'^```(?:json)?\s*|\s*```$','',raw.strip()));save(root/'result.json',discard_out_of_scope_datasets(job,normalize_dataset_references(result)));save(state_path,{**state,'status':'completed'});emit('completed')
 async def interrupt(root):
  states=[root/'native-state.json',*(p/'native-state.json' for p in root.glob('stage-*'))]
  turns=set()

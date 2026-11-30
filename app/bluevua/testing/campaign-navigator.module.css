@@ -11,5 +11,5 @@
 .options { z-index:100; max-width:min(24rem,90vw); max-height:var(--radix-select-content-available-height); overflow:hidden; padding:.25rem; border:1px solid #e1e4e8; border-radius:.5rem; background:#fff; color:#1a1d22; box-shadow:0 8px 20px #0002; }
 .option { display:flex; align-items:center; justify-content:space-between; gap:.625rem; padding:.5rem .625rem; border-radius:.375rem; font-size:.8rem; outline:none; cursor:default; }
 .option[data-highlighted] { background:#f0f2f4; }
-:global(.dark) .options { border-color:#3b3e43; background:#232529; color:#f1f2f3; }
-:global(.dark) .option[data-highlighted] { background:#303338; }
+:global(.dark) .options { border-color:var(--night-outline); background:var(--night-popover); color:var(--night-text); }
+:global(.dark) .option[data-highlighted] { background:var(--night-hover); }

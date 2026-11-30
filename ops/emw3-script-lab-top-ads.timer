@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh UK TikTok Top Ads each morning
+
+[Timer]
+OnCalendar=*-*-* 08:00:00 Europe/London
+Persistent=true
+Unit=emw3-script-lab-top-ads.service
+
+[Install]
+WantedBy=timers.target

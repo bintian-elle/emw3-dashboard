@@ -25,14 +25,14 @@
 .hint { margin:.25rem .2rem 0; color:#68717e; font-size:.7rem; }
 .srOnly { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
 .tab:focus-visible,.nav:focus-visible,.day:focus-visible,.weekButton:focus-visible,.monthOption:focus-visible { outline:2px solid #76808b; outline-offset:2px; }
-:global(.dark) .content { background:#292b30; color:#f1f2f3; border-color:#3b3e43; }
-:global(.dark) .tabs,:global(.dark) .status,:global(.dark) .monthOption { border-color:#3b3e43; }
-:global(.dark) .tab[aria-pressed="true"],:global(.dark) .monthOption[aria-pressed="true"],:global(.dark) .nav:hover:not(:disabled),:global(.dark) .day:hover:not(:disabled),:global(.dark) .weekButton:hover:not(:disabled),:global(.dark) .monthOption:hover:not(:disabled) { background:#3b3e43; color:#f1f2f3; }
-:global(.dark) .status,:global(.dark) .hint,:global(.dark) .grid th { color:#adb4be; }
-:global(.dark) .status strong { color:#f1f2f3; }
-:global(.dark) .day[aria-pressed="true"],:global(.dark) .weekButton[aria-pressed="true"],:global(.dark) .day[aria-pressed="true"]:hover:not(:disabled),:global(.dark) .weekButton[aria-pressed="true"]:hover:not(:disabled) { background:#f1f2f3; color:#1a1d22; }
+:global(.dark) .content { background:var(--night-popover); color:var(--night-text); border-color:var(--night-outline); }
+:global(.dark) .tabs,:global(.dark) .status,:global(.dark) .monthOption { border-color:var(--night-outline); }
+:global(.dark) .tab[aria-pressed="true"],:global(.dark) .monthOption[aria-pressed="true"],:global(.dark) .nav:hover:not(:disabled),:global(.dark) .day:hover:not(:disabled),:global(.dark) .weekButton:hover:not(:disabled),:global(.dark) .monthOption:hover:not(:disabled) { background:var(--night-hover); color:var(--night-text); }
+:global(.dark) .status,:global(.dark) .hint,:global(.dark) .grid th { color:var(--night-muted); }
+:global(.dark) .status strong { color:var(--night-text); }
+:global(.dark) .day[aria-pressed="true"],:global(.dark) .weekButton[aria-pressed="true"],:global(.dark) .day[aria-pressed="true"]:hover:not(:disabled),:global(.dark) .weekButton[aria-pressed="true"]:hover:not(:disabled) { background:var(--night-text); color:#1a1d22; }
 
-:global(.dark) .monthOption[aria-pressed="true"],:global(.dark) .monthOption[aria-pressed="true"]:hover:not(:disabled) { background:#f1f2f3; color:#1a1d22; }
+:global(.dark) .monthOption[aria-pressed="true"],:global(.dark) .monthOption[aria-pressed="true"]:hover:not(:disabled) { background:var(--night-text); color:#1a1d22; }
 .textButton { border:0; padding:0; background:transparent; color:inherit; text-decoration:underline; cursor:pointer; }
 .viewReport { justify-self:start; border:0; border-radius:.4rem; padding:.45rem .7rem; background:#1a1d22; color:#fff; font:inherit; font-weight:600; cursor:pointer; }
 .viewReport:focus-visible,.textButton:focus-visible,.close:focus-visible { outline:2px solid #76808b; outline-offset:2px; }
@@ -47,11 +47,11 @@
 .report { line-height:1.7; overflow-wrap:anywhere; }
 .report section { padding-top:1rem; }
 .report h3 { font-size:1rem; font-weight:600; margin:0 0 .5rem; }
-:global(.dark) .dialog { background:#292b30; color:#f1f2f3; border-color:#3b3e43; }
-:global(.dark) .dialogHeader { border-color:#3b3e43; }
-:global(.dark) .dialogHeader p { color:#adb4be; }
-:global(.dark) .close:hover { background:#3b3e43; }
-:global(.dark) .viewReport { background:#f1f2f3; color:#1a1d22; }
+:global(.dark) .dialog { background:var(--night-popover); color:var(--night-text); border-color:var(--night-outline); }
+:global(.dark) .dialogHeader { border-color:var(--night-outline); }
+:global(.dark) .dialogHeader p { color:var(--night-muted); }
+:global(.dark) .close:hover { background:var(--night-hover); }
+:global(.dark) .viewReport { background:var(--night-text); color:#1a1d22; }
 
 .dialogTitle { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; overflow-wrap:anywhere; }
 .historyBadge { display:inline-flex; align-items:center; border:1px solid #bfd4fb; border-radius:999px; padding:.2rem .55rem; background:#edf4ff; color:#2457a6; font-size:.7rem; font-weight:600; line-height:1.2; white-space:nowrap; }

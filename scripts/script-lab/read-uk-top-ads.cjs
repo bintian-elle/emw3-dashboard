@@ -10,6 +10,12 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invali
 
 const limit = 20;
 const cardLink = 'a[href*="/creativecenter/topads/"]';
+const closeIntro = `(() => {
+  const button = document.querySelector('button[aria-label="Close"][class*="CreativeCenterRevampPopup_closeButton"]');
+  if (!button?.getBoundingClientRect().width) return false;
+  button.click();
+  return true;
+})()`;
 const snapshot = `(() => {
   const text = document.body?.innerText || "";
   const seen = new Set();
@@ -32,7 +38,11 @@ const snapshot = `(() => {
     rows.push({id, rank: rows.length + 1, url: url.origin + "/business/creativecenter/topads/" + id + "/pc/en?countryCode=GB&period=7",
       title: lines[1], caption, cover, metrics});
   }
-  return { matches: /United Kingdom/.test(text) && /Last 7 days/.test(text) && /For You/.test(text), rows };
+  const market = /United Kingdom/i.test(text);
+  const period = /Last 7 days/i.test(text);
+  const sort = /For You/i.test(text);
+  return { matches: market && period && sort, market, period, sort, width: innerWidth,
+    needsLogin: text.split("\\n").some(line => ["log in", "login", "sign in"].includes(line.trim().toLowerCase())), rows };
 })()`;
 
 function connect(target) {
@@ -49,7 +59,7 @@ function connect(target) {
       const timeout = setTimeout(() => {
         socket.removeEventListener("message", receive);
         reject(new Error(`Chrome timed out: ${method}`));
-      }, 12_000);
+      }, 35_000);
       function receive(event) {
         const reply = JSON.parse(event.data);
         if (reply.id !== id) return;
@@ -67,8 +77,9 @@ function connect(target) {
 }
 
 async function main() {
-  const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(10_000) });
-  const tabs = (await response.json()).filter(tab => {
+  const response = await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(25_000) });
+  const pageTargets = await response.json();
+  const tabs = pageTargets.filter(tab => {
     if (tab.type !== "page" || !tab.url?.startsWith("https://ads.tiktok.com/")) return false;
     const url = new URL(tab.url);
     return url.origin === "https://ads.tiktok.com" &&
@@ -89,11 +100,17 @@ async function main() {
         }
         if (!loaded) throw Error("Could not verify a fresh desktop page");
       }
-      let data = await page.evaluate(snapshot);
-      for (let attempt = 0; attempt < 8 && !data?.rows.length; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 1800));
+      let data;
+      const readyDeadline = Date.now() + 140_000;
+      do {
+        if (await page.evaluate(closeIntro)) {
+          console.error("Dismissed the Seedance introduction.");
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
         data = await page.evaluate(snapshot);
-      }
+        if (data?.matches && !data.needsLogin && data.rows.length > 4) break;
+        await new Promise(resolve => setTimeout(resolve, 3000));
+      } while (Date.now() < readyDeadline);
       if (data.matches && data.rows.length && data.rows.length < limit) {
         for (let attempt = 0; attempt < 3 && data.rows.length < limit; attempt++) {
           await page.evaluate(`(() => {
@@ -106,15 +123,36 @@ async function main() {
           if (next.matches && next.rows.length >= data.rows.length) data = next;
         }
       }
-      return data;
+      return data && { ...data, tabId: tab.id };
     } finally {
       page.close();
     }
   }));
-  const best = candidates.flatMap(result => result.status === "fulfilled" && result.value.matches ? [result.value.rows] : [])
-    .sort((a, b) => b.length - a.length)[0] ?? [];
+  const best = candidates.flatMap(result => result.status === "fulfilled" && result.value?.matches && !result.value.needsLogin ? [result.value] : [])
+    .sort((a, b) => b.rows.length - a.rows.length)[0];
+  const items = best?.rows ?? [];
+  if (!items.length && (candidates.some(result => result.status === "fulfilled" && result.value?.needsLogin)
+    || (!tabs.length && pageTargets.some(tab => tab.type === "page" && tab.url?.startsWith("https://ads.tiktok.com/i18n/login"))))) {
+    console.error("TikTok Creative Center requires sign-in on the UK desktop page");
+    process.exitCode = 23;
+    return;
+  }
+  if (items.length < 18) {
+    for (const result of candidates) {
+      if (result.status === "rejected") console.error(result.reason.message);
+      else if (result.value) {
+        const { market, period, sort, width, needsLogin, rows } = result.value;
+        console.error(JSON.stringify({ market, period, sort, width, needsLogin, verifiedCards: rows.length }));
+      }
+    }
+    if (!tabs.length) {
+      const paths = pageTargets.filter(tab => tab.type === "page" && tab.url?.startsWith("https://ads.tiktok.com/"))
+        .map(tab => new URL(tab.url).pathname);
+      console.error("No UK desktop tab; visible TikTok paths:", paths.join(", "));
+    }
+  }
   const result = { market: "GB", periodDays: 7, sort: "For You", fetchedAt: new Date().toISOString(),
-    complete: best.length >= limit, items: best.slice(0, limit) };
+    complete: items.length >= limit, items: items.slice(0, limit), tabId: best?.tabId };
   process.stdout.write(JSON.stringify(result) + "\n");
   if (!result.complete) process.exitCode = 2;
 }

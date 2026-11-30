@@ -42,3 +42,9 @@ The root layout displays the Google display name, email and Sign out button on a
 - Insights refresh and queue finalization work with their service credentials; those credentials cannot access business pages or submit question mode.
 
 2026-10-07 local verification: configured credentials reach Google's sign-in page with the localhost callback. Domain/session tests, protected routes, legacy login rejection and OAuth redirect checks pass. Real company-account login and logout still require interactive verification. Local session signing secret was replaced with a random value meeting the minimum length. Production was subsequently updated on 2026-10-07. Real company-account Google login, logout, re-login and account header were verified; protected pages/APIs, legacy cookie rejection and limited worker credentials passed production smoke checks.
+
+## Script Lab
+
+The Script Lab Google button starts the existing company login for @elle-media.com accounts. Local preview uses the registered Dashboard callback at `http://localhost:3000/api/auth/google/callback`, so the dashboard development server must be running on port 3000. Production uses the registered company callback on `emw3-dashboard.win` and returns to Script Lab using its company-session bridge.
+
+Customers outside the company Workspace can register with an email and password. The registration password is set before the verification email is sent.

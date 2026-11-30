@@ -16,8 +16,8 @@
 .selectItem svg { width:.875rem; height:.875rem; }
 .custom { display:flex; align-items:end; flex-wrap:wrap; gap:.5rem; width:100%; }
 .custom label { display:flex; flex-direction:column; gap:.25rem; color:var(--nova-muted,#707680); font-size:.75rem; }
-:global(.dark) .selectContent { background:#232529; color:#f1f2f3; border-color:#3b3e43; }
-:global(.dark) .selectItem[data-highlighted] { background:#303338; }
+:global(.dark) .selectContent { background:var(--night-popover); color:var(--night-text); border-color:var(--night-outline); }
+:global(.dark) .selectItem[data-highlighted] { background:var(--night-hover); }
 
 .historyTitleRow { display:flex; flex-wrap:wrap; align-items:baseline; gap:.75rem; min-width:0; }
 .historyTitleRow:has([data-historical-indicator]) { flex-direction:column; align-items:flex-start; gap:.625rem; }

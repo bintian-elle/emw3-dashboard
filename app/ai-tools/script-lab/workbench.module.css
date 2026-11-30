@@ -342,3 +342,9 @@
 .complianceCounts { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
 .complianceMore summary { display: inline-flex; align-items: center; gap: .35rem; min-block-size: 2rem; cursor: pointer; }
 .complianceMore[open] summary svg { transform: rotate(180deg); }
+
+.videoExampleOverview { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem 1.5rem; }
+.videoExamplePlayer iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: .5rem; background: var(--color-background-secondary-default); }
+.videoExamplePlayer a { display: inline-block; margin-top: .4rem; text-decoration: underline; }
+.videoExampleScript { white-space: pre-line; }
+@media (max-width: 680px) { .videoExampleOverview { grid-template-columns: minmax(0, 1fr); } }

@@ -1,6 +1,6 @@
 /* Same light and dark surfaces as the Nova workspace. */
 .page, .accessPage { --page: #f7f8fa; --card: #fff; --foreground: #1a1d22; --muted-foreground: #68717e; --border: #e1e4e8; --background: #fff; --focus: #76808b; --error: #b42318; }
-:global(.dark) .page, :global(.dark) .accessPage { --page: #191a1d; --card: #232529; --foreground: #f1f2f3; --muted-foreground: #adb4be; --border: #3b3e43; --background: #232529; --focus: #aeb6c1; --error: #fca5a5; }
+:global(.dark) .page, :global(.dark) .accessPage { --page: var(--night-chrome); --card: var(--night-panel); --foreground: var(--night-text); --muted-foreground: var(--night-muted); --border: var(--night-outline); --background: var(--night-canvas); --focus: var(--night-focus); --error: #fca5a5; }
 .page { min-height: 100vh; background: var(--page, #f8f9fa); color: var(--foreground, #1c2026); padding: 3rem 1.5rem; }
 .container { max-width: 1120px; margin: 0 auto; }
 .eyebrow { color: var(--muted-foreground, #697386); font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
@@ -38,3 +38,7 @@
 .brandMetric { margin-top:.75rem; color:var(--muted-foreground); font-size:.8rem; }
 .brandMetricValues { display:flex; align-items:baseline; flex-wrap:wrap; gap:.35rem .6rem; }
 .brandMetricValues strong { font-size:1.25rem; color:var(--foreground); font-variant-numeric:tabular-nums; }
+
+:global(.dark) .page, :global(.dark) .accessPage { background: transparent; }
+
+:global(.dark) .card, :global(.dark) .accessCard { background-image: var(--night-panel-sheen); box-shadow: var(--night-panel-depth); }

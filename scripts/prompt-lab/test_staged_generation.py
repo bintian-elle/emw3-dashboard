@@ -79,15 +79,25 @@ class StagedGenerationTests(unittest.TestCase):
         self.assertEqual([c['test_id'] for c in result['zh']['campaigns']], ['A', 'B'])
         self.assertEqual(channel['en']['campaigns'], [])
 
-    def test_merge_preserves_supplemental_datasets_and_rejects_collisions(self):
+    def test_merge_preserves_supplemental_datasets_and_remaps_collisions(self):
         channel, campaign = report('channel', 'channel'), report('A', 'campaign')
         channel['supplemental_datasets'] = [{'id': 'ai.channel'}]
         campaign['supplemental_datasets'] = [{'id': 'ai.campaign'}]
         result = merge_reports(channel, [campaign])
         self.assertEqual([d['id'] for d in result['supplemental_datasets']], ['ai.channel', 'ai.campaign'])
         campaign['supplemental_datasets'][0]['id'] = 'ai.channel'
-        with self.assertRaisesRegex(ValueError, 'Duplicate supplemental dataset'):
-            merge_reports(channel, [campaign])
+        for lang in ('en', 'zh'):
+            block = campaign[lang]['presentation']['blocks'][0]
+            block['dataset_refs'] = ['ai.channel', 'input']
+            block['charts'] = [{'spec': {'dataset_ref': 'ai.channel'}}]
+        result = merge_reports(channel, [campaign])
+        renamed = result['supplemental_datasets'][1]['id']
+        self.assertNotEqual(renamed, 'ai.channel')
+        for lang in ('en', 'zh'):
+            block = result[lang]['presentation']['blocks'][-1]
+            self.assertEqual(block['dataset_refs'], [renamed, 'input'])
+            self.assertEqual(block['charts'][0]['spec']['dataset_ref'], renamed)
+        self.assertEqual(campaign['supplemental_datasets'][0]['id'], 'ai.channel')
 
     def test_orchestrator_passes_completed_campaigns_to_channel_and_resumes(self):
         bridge = types.ModuleType('anc_bridge')

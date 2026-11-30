@@ -8,4 +8,4 @@
 .preview a { display:inline-flex; align-items:center; gap:4px; margin-top:8px; color:inherit; text-decoration:underline; }
 .preview a svg { width:14px; height:14px; }
 
-:global(.dark) .preview { --nova-surface:#232529; --nova-foreground:#f1f2f3; --nova-muted:#adb4be; --nova-border:#3b3e43; --nova-soft:#303338; }
+:global(.dark) .preview { --nova-surface:var(--night-popover); --nova-foreground:var(--night-text); --nova-muted:var(--night-muted); --nova-border:var(--night-outline); --nova-soft:var(--night-hover); }

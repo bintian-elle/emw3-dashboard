@@ -1,89 +1,93 @@
 #!/usr/bin/env bash
-# EC2-only entry point. The AI Video worker owns missing media and analysis.
 set -euo pipefail
 umask 077
 
 tools_dir=$(cd "$(dirname "$0")" && pwd)
-media_dir="$HOME/.local/share/script-lab/top-ads"
-install -d -m 0755 "$media_dir"
-exec 9>"$media_dir/.refresh.lock"
-flock -n 9 || exit 0
+profile="$HOME/.local/share/ai-video-tiktok-chrome"
+state="$HOME/.local/share/script-lab/top-ads"
+install -d -m 0755 "$state"
+exec 9>"$state/.daily-refresh.lock"
+flock -n 9 || { echo "A TikTok Top Ads refresh is already running."; exit 0; }
+test -d "$profile"
 
 run_dir=$(mktemp -d /tmp/script-lab-top-ads-refresh.XXXXXX)
-trap 'rm -rf -- "$run_dir"' EXIT
-snapshot="$run_dir/ranking.json"
-ids="$run_dir/pending.json"
-urls="$run_dir/media.jsonl"
+chrome_started=false
+chrome_connected=false
+chrome_task=
+chrome_reachable() {
+  local port
+  test -s "$profile/DevToolsActivePort" || return 1
+  port=$(head -n 1 "$profile/DevToolsActivePort")
+  [[ "$port" =~ ^[0-9]+$ ]] && curl -fsS --max-time 2 "http://127.0.0.1:$port/json/version" >/dev/null 2>&1
+}
+close_chrome() {
+  if "$chrome_connected"; then
+    timeout 30 node "$tools_dir/capture-top-ad-videos.cjs" --close-browser || true
+    for _ in {1..30}; do [[ ! -L "$profile/SingletonLock" ]] && break; sleep 1; done
+    [[ ! -L "$profile/SingletonLock" ]] || return 1
+    chrome_connected=false
+  fi
+  if "$chrome_started"; then
+    if kill -0 "$chrome_task" 2>/dev/null; then
+      for _ in {1..10}; do kill -0 "$chrome_task" 2>/dev/null || break; sleep 1; done
+    fi
+    if kill -0 "$chrome_task" 2>/dev/null; then return 1; fi
+    wait "$chrome_task" || true
+    chrome_started=false
+  fi
+}
+cleanup() {
+  close_chrome || true
+  rm -rf -- "$run_dir"
+}
+trap cleanup EXIT
 
 status=0
-timeout 100 node "$tools_dir/read-uk-top-ads.cjs" --refresh > "$snapshot" || status=$?
+if ! chrome_reachable; then
+  xvfb-run -a -s "-screen 0 1600x1100x24" google-chrome --user-data-dir="$profile" \
+    --remote-debugging-address=127.0.0.1 --remote-debugging-port=0 --no-first-run \
+    --disable-dev-shm-usage --window-size=1500,1000 --new-window \
+    'https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/en?region=GB&period=7' \
+    9>&- >"$run_dir/chrome.log" 2>&1 &
+  chrome_task=$!
+  chrome_started=true
+  for _ in {1..45}; do
+    chrome_reachable && break
+    kill -0 "$chrome_task" 2>/dev/null || { echo "Dedicated Chrome failed to start." >&2; exit 1; }
+    sleep 1
+  done
+  chrome_reachable || { echo "Dedicated Chrome could not be reached." >&2; exit 1; }
+fi
+chrome_connected=true
+read_args=()
+if ! "$chrome_started"; then read_args+=(--refresh); fi
+for _ in {1..3}; do
+  status=0
+  timeout 240 node "$tools_dir/read-uk-top-ads.cjs" "${read_args[@]}" >"$run_dir/ranking.json" || status=$?
+  if (( status == 0 || status == 23 )) || { (( status == 2 )) && [[ $(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["items"]))' "$run_dir/ranking.json") -ge 18 ]]; }; then
+    break
+  fi
+  sleep 4
+done
 if (( status != 0 && status != 2 )); then exit "$status"; fi
-python3 "$tools_dir/publish-uk-top-ads.py" --daily-refresh < "$snapshot"
 
-python3 - "$snapshot" "$media_dir" "$ids" <<'PY'
-import json
+python3 - "$run_dir" <<'PY'
+import json,sys
 from pathlib import Path
-import subprocess
-import sys
-
-snapshot, directory, destination = map(Path, sys.argv[1:])
-rows = subprocess.check_output(["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-d", "emw3_script_lab", "-c",
-    """SELECT item::text FROM script_lab.trend_references
-       WHERE item->>'market'='GB' AND item->>'kind'='ad' AND expires_at > now()"""], text=True)
-stored = {row["id"]: row for row in map(json.loads, rows.splitlines())}
-pending = []
-for row in json.loads(snapshot.read_text())["items"]:
-    ad_id = row["id"]
-    current = stored[f"top-ads:{ad_id}"]
-    video = directory / f"{ad_id}.mp4"
-    has_media = current.get("mediaId") == ad_id and video.is_file() and video.stat().st_size > 0
-    if not has_media or not current.get("videoAnalysis"):
-        pending.append({"id": ad_id, "needsMedia": not has_media})
-destination.write_text(json.dumps(pending))
+directory=Path(sys.argv[1])
+snapshot=json.loads((directory/"ranking.json").read_text())
+if not 18 <= len(snapshot["items"]) <= 20:
+    sys.exit("The desktop ranking returned fewer than 18 verified cards; previous data retained.")
+(directory/"ids.json").write_text(json.dumps([item["id"] for item in snapshot["items"]]))
 PY
-
-if [[ $(cat "$ids") == '[]' ]]; then
-  printf 'Top Ads metrics refreshed. Existing MP4s and analysis reused.\n'
+SCRIPT_LAB_TOP_ADS_TAB_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tabId"])' "$run_dir/ranking.json")
+export SCRIPT_LAB_TOP_ADS_TAB_ID
+timeout 420 node "$tools_dir/capture-top-ad-videos.cjs" "$run_dir/ids.json" >"$run_dir/media.jsonl"
+close_chrome || { echo "Chrome did not shut down after capture." >&2; exit 1; }
+python3 "$tools_dir/verify-top-ads-links.py" "$run_dir"
+if [[ ${1:-} == --check ]]; then
+  echo "Read-only check complete; ranking and verified links were not published."
   exit 0
 fi
-
-python3 - "$ids" <<'PY' > "$run_dir/capture-ids.json"
-import json, sys
-print(json.dumps([row["id"] for row in json.load(open(sys.argv[1])) if row["needsMedia"]]))
-PY
-if [[ $(cat "$run_dir/capture-ids.json") != '[]' ]]; then
-  timeout 150 node "$tools_dir/capture-top-ad-videos.cjs" "$run_dir/capture-ids.json" > "$urls"
-else
-  touch "$urls"
-fi
-
-cd "$HOME/work/emw3-anc/video"
-{
-  cat "$tools_dir/top-ads-analysis-prompt.txt"
-  printf '\nPending IDs JSON: %s\nTemporary hover collection JSONL: %s\nMedia directory: %s\n' "$ids" "$urls" "$media_dir"
-} > "$run_dir/prompt"
-timeout 800 codex exec --ephemeral --sandbox workspace-write -c 'sandbox_workspace_write.network_access=true' \
-  --add-dir "$media_dir" -o "$run_dir/result" - < "$run_dir/prompt" > "$run_dir/agent.log" 2>&1 || {
-  printf 'AI Video analysis incomplete; no credentials or media URLs logged.\n' >&2
-  exit 1
-}
-python3 - "$ids" "$media_dir" <<'PY'
-import json
-from pathlib import Path
-import subprocess
-import sys
-
-pending, directory = map(Path, sys.argv[1:])
-ids = {row["id"] for row in json.loads(pending.read_text())}
-result = subprocess.check_output(["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-d", "emw3_script_lab", "-c",
-    """SELECT item::text FROM script_lab.trend_references WHERE item->>'market'='GB' AND item->>'kind'='ad'"""], text=True)
-finished = set()
-for row in map(json.loads, result.splitlines()):
-    media_id = row.get("mediaId")
-    if (media_id in ids and row.get("videoAnalysis") and (directory / f"{media_id}.mp4").is_file()):
-        finished.add(media_id)
-print(f"AI Video queued {len(ids)} missing media or analyses, completed {len(finished)}.")
-if ids != finished:
-    print("Pending ad IDs:", ", ".join(sorted(ids - finished)), file=sys.stderr)
-    raise SystemExit(1)
-PY
+python3 "$tools_dir/publish-uk-top-ads.py" --daily-refresh <"$run_dir/verified-ranking.json"
+python3 "$tools_dir/analyze-top-ads.py" "$run_dir/verified-links.jsonl"

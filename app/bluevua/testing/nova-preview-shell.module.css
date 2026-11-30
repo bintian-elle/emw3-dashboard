@@ -1,6 +1,6 @@
 @font-face { font-family: "Testing Geist"; src: url('/fonts/nova-preview/geist-latin-wght-normal.woff2') format('woff2'); font-style: normal; font-weight: 100 900; font-display: swap; }
 .root { --nova-page:#f7f8fa; --nova-surface:#fff; --nova-foreground:#1a1d22; --nova-muted:#68717e; --nova-border:#e1e4e8; --nova-ring:#76808b; --nova-soft:#f0f2f4; display:flex; flex-direction:column; min-height:100dvh; background:var(--nova-page); color:var(--nova-foreground); font-family:"Testing Geist",system-ui,sans-serif; font-size:14px; }
-:global(.dark) .root { --nova-page:#191a1d; --nova-surface:#232529; --nova-foreground:#f1f2f3; --nova-muted:#adb4be; --nova-border:#3b3e43; --nova-ring:#aeb6c1; --nova-soft:#303338; }
+:global(.dark) .root { --nova-page:var(--night-chrome); --nova-surface:var(--night-panel); --nova-foreground:var(--night-text); --nova-muted:var(--night-muted); --nova-border:var(--night-outline); --nova-ring:var(--night-focus); --nova-soft:var(--night-hover); background:transparent; }
 .workspaceBody { display:flex; flex:1; min-width:0; }
 .sidebar { width:228px; flex:none; position:sticky; top:0; height:calc(100dvh - 3.75rem); padding:24px 14px 12px; border-right:1px solid var(--nova-border); background:var(--nova-page); display:flex; flex-direction:column; overflow-y:auto; }
 .reviewSidebar { padding-bottom:64px; overflow:hidden; }
@@ -50,16 +50,16 @@ button.mobileMenu { display:none; }
 .selectTrigger:focus-visible, .navItem:focus-visible { outline:2px solid var(--nova-ring); outline-offset:2px; }
 .selectContent { z-index:100; min-width:200px; padding:4px; background:#fff; color:#1a1d22; border:1px solid #e1e4e8; border-radius:8px; box-shadow:0 8px 20px #0002; }
 .selectContent :global([data-radix-select-viewport]) { max-height:var(--radix-select-content-available-height); }
-:global(.dark) .selectContent { background:#232529; color:#f1f2f3; border-color:#3b3e43; }
+:global(.dark) .selectContent { background:var(--night-popover); color:var(--night-text); border-color:var(--night-outline); }
 .selectItem { display:flex; align-items:center; justify-content:space-between; gap:10px; border-radius:6px; padding:7px 9px; font:13px "Testing Geist",system-ui,sans-serif; outline:none; cursor:default; }
 .selectItem[data-highlighted] { background:#f0f2f4; }
-:global(.dark) .selectItem[data-highlighted] { background:#303338; }
+:global(.dark) .selectItem[data-highlighted] { background:var(--night-hover); }
 .selectItem svg { width:14px; height:14px; }
 .custom { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .custom > span { color:var(--nova-muted); font-size:12px; }
 .sheetOverlay { position:fixed; inset:0; z-index:60; background:rgb(0 0 0 / 10%); backdrop-filter:blur(2px); }
 .mobileSheet { --nova-page:#f7f8fa; --nova-surface:#fff; --nova-foreground:#1a1d22; --nova-muted:#68717e; --nova-border:#e1e4e8; --nova-ring:#76808b; --nova-soft:#f0f2f4; position:fixed; z-index:61; inset:0 auto 0 0; width:228px; max-width:90vw; overflow-y:auto; display:flex; flex-direction:column; padding:24px 14px 12px; background:var(--nova-page); color:var(--nova-foreground); border-right:1px solid var(--nova-border); box-shadow:0 12px 24px rgb(0 0 0 / 12%); font:14px "Testing Geist",system-ui,sans-serif; }
-:global(.dark) .mobileSheet { --nova-page:#191a1d; --nova-surface:#232529; --nova-foreground:#f1f2f3; --nova-muted:#adb4be; --nova-border:#3b3e43; --nova-ring:#aeb6c1; --nova-soft:#303338; }
+:global(.dark) .mobileSheet { --nova-page:var(--night-chrome); --nova-surface:var(--night-panel); --nova-foreground:var(--night-text); --nova-muted:var(--night-muted); --nova-border:var(--night-outline); --nova-ring:var(--night-focus); --nova-soft:var(--night-hover); }
 .visuallyHidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .mobileClose { flex:none; }
 @media (prefers-reduced-motion:no-preference) { .sheetOverlay[data-state="open"] { animation:overlay-in 100ms ease-out; } .mobileSheet[data-state="open"] { animation:sheet-in 200ms ease-out; } .mobileSheet[data-state="closed"] { animation:sheet-out 200ms ease-in; } }

@@ -1,6 +1,31 @@
 import type { ReactNode } from "react";
+import { ChevronDown } from "lucide-react";
 import type { LocalizedText } from "@/lib/script-lab-project";
+import type { CombinationElement } from "@/lib/script-lab-sample-batch";
 import styles from "./workbench.module.css";
+
+export function CombinationTags({ elements, t, children }: {
+  elements: readonly CombinationElement[];
+  t: (text: LocalizedText) => string;
+  children?: ReactNode;
+}) {
+  const tags = <span className={`${styles.combination} ${styles.candidateDifferences}`}>
+    {elements.map(element => <span key={`${element.key}:${element.code}`} data-dimension={element.key}>
+      <span>{t(element.name)}</span> <strong><code>{element.code}</code> {t(element.label)}</strong>
+    </span>)}
+  </span>;
+  if (elements.length < 2 && !children) return tags;
+  return <details className={styles.compactCombination}>
+    <summary>
+      {tags}
+      <span className={styles.combinationChevron} title={t(["Show or hide combination details", "展开或收起组合详情"])}>
+        <ChevronDown size={16} aria-hidden="true" />
+        <span className="sr-only">{t(["Show or hide combination details", "展开或收起组合详情"])}</span>
+      </span>
+    </summary>
+    {children}
+  </details>;
+}
 
 export function ScriptDetailSections({ t, introduction, combination, opening, body, storyboard, storyboardHeading, sceneExecution, rationale, compliance, footer }: {
   t: (text: LocalizedText) => string;

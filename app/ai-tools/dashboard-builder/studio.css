@@ -18,13 +18,14 @@
   font-family: 'Builder Geist', system-ui, sans-serif;
 }
 .dark .ai-dashboard {
-  --nova-page: #191a1d;
-  --nova-surface: #232529;
-  --nova-foreground: #f1f2f3;
-  --nova-muted: #adb4be;
-  --nova-border: #3b3e43;
-  --nova-soft: #303338;
-  --nova-ring: #aeb6c1;
+  background: transparent;
+  --nova-page: var(--night-chrome);
+  --nova-surface: var(--night-panel);
+  --nova-foreground: var(--night-text);
+  --nova-muted: var(--night-muted);
+  --nova-border: var(--night-outline);
+  --nova-soft: var(--night-hover);
+  --nova-ring: var(--night-focus);
 }
 .ai-dashboard .dashboard-studio-header,
 .ai-dashboard .dashboard-chat {
@@ -94,26 +95,28 @@
 }
 .dark .ai-dashboard .dashboard-report-surface {
   color-scheme: dark;
-  --color-background-primary-default: #232529;
-  --color-background-secondary-default: #303338;
-  --color-background-secondary-hover: #3b3e43;
-  --color-background-tertiary-default: #3b3e43;
-  --color-text-primary: #f1f2f3;
+  background: transparent;
+  --color-background-primary-default: var(--night-panel);
+  --color-background-secondary-default: var(--night-inset);
+  --color-background-secondary-hover: var(--night-hover);
+  --color-background-tertiary-default: var(--night-popover);
+  --color-text-primary: var(--night-text);
   --color-text-secondary: #c2c7ce;
-  --color-text-tertiary: #adb4be;
+  --color-text-tertiary: var(--night-muted);
   --color-text-placeholder: #929aa5;
-  --color-border-button-default: #3b3e43;
+  --color-border-button-default: var(--night-outline);
   --color-border-button-hover: #6a717b;
-  --color-border-table: #3b3e43;
-  --color-separator-border: #3b3e43;
-  --color-foreground-icon-primary: #f1f2f3;
-  --color-foreground-icon-secondary: #adb4be;
+  --color-border-table: var(--night-outline);
+  --color-separator-border: var(--night-outline);
+  --color-foreground-icon-primary: var(--night-text);
+  --color-foreground-icon-secondary: var(--night-muted);
   --color-status-lime-background: #263d33;
   --color-status-lime-text: #a5dcc0;
   --color-status-rose-background: #4b2c32;
   --color-status-rose-text: #ffb4bf;
   --color-status-purple-text: #b8c3cf;
 }
+.dark .dashboard-report-card { background-image: var(--night-panel-sheen); }
 /* Cards stay neutral. Only actual chart marks carry series colors. */
 .dashboard-report-title, .dashboard-component-heading h2, .dashboard-text-title, .dashboard-metric-label { color: var(--color-text-primary); }
 .dashboard-component-heading h2, .dashboard-text-title { font-weight: 600; }

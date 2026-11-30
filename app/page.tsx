@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChartNoAxesCombined, FlaskConical, LayoutDashboard, Mail, MousePointer2, Sparkles } from "lucide-react";
+import { ArrowRight, Clapperboard, ChartNoAxesCombined, FlaskConical, LayoutDashboard, Mail, MousePointer2, Sparkles } from "lucide-react";
 import styles from "./home.module.css";
 import { useSiteLanguage } from "@/components/application/dashboard/site-language-provider";
 
@@ -19,9 +19,10 @@ export default function Home() {
   return <main className={styles.home}>
     <section className={styles.workspaces} aria-labelledby="workspaces-heading">
       <div className={styles.column}>
+        <div className={styles.sectionIntro}>
         <h1 id="workspaces-heading" className={styles.heading}>{t("Brand Dashboards", "品牌仪表盘")}</h1>
         <p className={styles.intro}>{t("Access brand workspaces to explore marketing data and insights across channels in one place.", "进入品牌工作区，在一处查看各渠道的营销数据与洞察。")}</p>
-        <div className={styles.workspaceList}>
+        </div>
           <article className={styles.workspace}>
             <Link href="/bluevua" className={styles.workspaceLink} aria-label={t("Open Bluevua workspace", "打开 Bluevua 工作区")}>
               <Image src="/brand/bluevua-logo.svg" alt="" width={48} height={48} className={styles.brandLogo}/>
@@ -51,13 +52,15 @@ export default function Home() {
               </Link>
             </div>
           </article>
-        </div>
       </div>
     </section>
     <section className={styles.ai} aria-labelledby="ai-heading">
       <div className={styles.column}>
+        <div className={styles.sectionIntro}>
         <h2 id="ai-heading" className={styles.heading}>AI Tools</h2>
         <p className={styles.intro}>{t("Turn insights into impact with AI.", "借助 AI，让洞察产生价值。")}</p>
+        <Link href="/ai-tools" className={styles.allTools}>{t("Explore AI Tools", "查看 AI 工具")} <ArrowRight size={16}/></Link>
+        </div>
         <article className={styles.feature}>
           <div className={styles.featureCopy}>
             <div className={`${styles.featureLabel} ${styles.brandName}`}><span className={styles.featureIcon}><Sparkles size={20}/></span> {t("Dashboard Builder", "仪表盘生成器")}</div>
@@ -66,7 +69,19 @@ export default function Home() {
             <Link href="/ai-tools/dashboard-builder" className={styles.primaryLink}>{t("Open Dashboard Builder", "打开仪表盘生成器")} <ArrowRight size={16}/></Link>
           </div>
         </article>
-        <Link href="/ai-tools" className={styles.allTools}>{t("Explore AI Tools", "查看 AI 工具")} <ArrowRight size={16}/></Link>
+        <article className={`${styles.feature} ${styles.scriptLabFeature}`}>
+          <div className={styles.featureCopy}>
+            <div className={`${styles.featureLabel} ${styles.brandName}`}>
+              <span className={styles.featureIcon}><Clapperboard size={20} aria-hidden="true" /></span>
+              AI Script Lab
+            </div>
+            <h3>{t("Create and review video scripts.", "创作并审阅视频脚本。")}</h3>
+            <p>{t("Explore creative references, build storyboards and review shot-by-shot scripts.", "查看创意参考、制作分镜并逐镜审阅脚本。")}</p>
+            <Link href="/ai-tools/script-lab" className={styles.primaryLink}>
+              {t("Open AI Script Lab", "打开 AI Script Lab")} <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+          </div>
+        </article>
       </div>
     </section>
   </main>;

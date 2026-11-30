@@ -24,6 +24,17 @@ const position = `CASE WHEN j.status='queued' THEN 1 + (
   AND (q.status='running' OR (q.status='queued' AND (q.submitted_at,q.id) < (j.submitted_at,j.id)))
 ) ELSE 0 END AS queue_position`;
 
+// Both callers alias the source script batch as j.
+export const scriptStoryboardEntries = `
+  SELECT b->>'script_id' AS script_id,b AS board,j.finished_at AS finished,true AS integrated
+  FROM jsonb_array_elements(coalesce(j.result->'storyboards','[]'::jsonb)) b
+  UNION ALL
+  SELECT b->>'script_id',b || jsonb_build_object('storage_batch_id',old.batch_id),old.finished_at,false
+  FROM script_lab.video_jobs old
+  CROSS JOIN LATERAL jsonb_array_elements(coalesce(old.result->'storyboards','[]'::jsonb)) b
+  WHERE old.project_slug=j.project_slug AND old.mode='storyboard' AND old.status='completed'
+    AND old.payload->>'source_batch_id'=j.batch_id::text`;
+
 export async function enqueueVideoJob(payload: RequestPayload, actor: { email: string; name: string }, visibility: Visibility) {
   const [job] = await queryScriptLab<VideoJob>(
     `INSERT INTO script_lab.video_jobs AS j (id, project_slug, batch_id, mode, requested_by, requested_name, payload, total)
@@ -64,16 +75,7 @@ export async function loadVideoBatch(batchId: string, visibility: Visibility) {
   const [batch] = await queryScriptLab<VideoBatch>(
     `SELECT ${columns}, ${position}, j.result->'scripts' AS scripts, CASE WHEN j.mode='script' THEN coalesce((
         SELECT jsonb_agg(selected.board) FROM (
-          SELECT DISTINCT ON (entry.script_id) entry.board FROM (
-            SELECT b->>'script_id' AS script_id,b AS board,j.finished_at AS finished, true AS integrated
-            FROM jsonb_array_elements(coalesce(j.result->'storyboards','[]'::jsonb)) b
-            UNION ALL
-            SELECT b->>'script_id',b || jsonb_build_object('storage_batch_id',old.batch_id),old.finished_at,false
-            FROM script_lab.video_jobs old
-            CROSS JOIN LATERAL jsonb_array_elements(coalesce(old.result->'storyboards','[]'::jsonb)) b
-            WHERE old.project_slug=j.project_slug AND old.mode='storyboard' AND old.status='completed'
-              AND old.payload->>'source_batch_id'=j.batch_id::text
-          ) entry
+          SELECT DISTINCT ON (entry.script_id) entry.board FROM (${scriptStoryboardEntries}) entry
           WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(j.result->'scripts','[]'::jsonb)) script
             WHERE script->>'id'=entry.script_id AND script->>'revision'=entry.board->>'script_revision')
           ORDER BY entry.script_id,entry.integrated DESC,entry.finished DESC,entry.board->>'id'

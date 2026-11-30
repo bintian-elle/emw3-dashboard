@@ -29,9 +29,11 @@
 .link { border-radius:.25rem; color:inherit; text-decoration:underline; text-underline-offset:.2em; }
 .link:hover { opacity:.75; }
 .tooltip { z-index:110; max-width:16rem; padding:.4rem .6rem; border-radius:.375rem; background:#18181b; color:#fafafa; font-size:.75rem; box-shadow:0 4px 12px #0002; }
-:global(.dark) .thumbnail { border-color:#3f3f46; background:#27272a; color:#a1a1aa; }
-:global(.dark) .content:not(.imageContent) { background:#18181b; color:#fafafa; }
-:global(.dark) .heading { border-color:#3f3f46; }
-:global(.dark) .emailBody { background:#27272a; }
+:global(.dark) .thumbnail { border-color:var(--night-outline); background:var(--night-inset); color:var(--night-muted); }
+:global(.dark) .content:not(.imageContent) { background:var(--night-popover); color:var(--night-text); }
+:global(.dark) .heading { border-color:var(--night-divider); }
+:global(.dark) .emailBody { background:var(--night-inset); }
 @media (prefers-reduced-motion:no-preference) { .overlay,.content { animation:fadeIn .12s ease-out; } }
 @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
+
+:global(.dark) .imageContent { background: var(--night-popover); }

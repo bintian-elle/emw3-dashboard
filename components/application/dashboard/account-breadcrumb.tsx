@@ -12,6 +12,7 @@ const labels: Record<string, string> = {
   edm: "EDM",
   tracking: "Website Tracking",
   "ai-tools": "AI Tools",
+  "script-lab": "AI Script Lab",
   "dashboard-builder": "Dashboard Builder",
   new: "New dashboard",
 };

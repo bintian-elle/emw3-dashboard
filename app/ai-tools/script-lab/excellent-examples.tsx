@@ -10,11 +10,13 @@ import { sampleScriptBatch, sampleStoryboards, type SampleScript, type SampleSto
 import { parseStored, useVideoBatch } from "./use-video-jobs";
 import { readGeneratorStorage, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import { ScriptCopy, StoryboardContent } from "./video-artifact-detail";
+import type { VideoExample } from "@/lib/script-lab-video-example";
+import { VideoExampleDetail } from "./video-example-detail";
 import type { LocalizedText } from "@/lib/script-lab-project";
 import styles from "./workbench.module.css";
 
 type Translate = (text: LocalizedText) => string;
-type Example = { batch_id: string; script_id: string; title: LocalizedText };
+type Example = { batch_id: string; script_id: string; title: LocalizedText; video?: VideoExample | null };
 const endpoint = (customer: boolean) => customer ? "/script-lab/reviews" : "/ai-tools/script-lab/reviews";
 
 function useExamples(customer: boolean, attempt = 0, sync = true) {
@@ -108,7 +110,7 @@ export function ExcellentExamples({ customer, canManage, t }: { customer: boolea
     item.batch_id === selection?.batch_id && item.script_id === selection?.script_id) ?? examples?.[0];
   const batchId = selected?.batch_id;
   const { batch: loaded, failed: unavailable } = useVideoBatch(customer,
-    batchId && batchId !== sampleScriptBatch.id ? batchId : null);
+    batchId && batchId !== sampleScriptBatch.id && !selected?.video ? batchId : null);
 
   const demo = batchId === sampleScriptBatch.id;
   const script: SampleScript | undefined = (demo ? sampleScriptBatch.scripts : loaded?.scripts)
@@ -135,7 +137,7 @@ export function ExcellentExamples({ customer, canManage, t }: { customer: boolea
         <ExampleActions batch={selected.batch_id} ids={[selected.script_id]} customer={customer}
           canManage={canManage} signIn={() => setLoginPrompt(value => value + 1)} t={t} />
       </div>
-      {script ? <div className={styles.storyboardSections}>
+      {selected.video ? <VideoExampleDetail video={selected.video} t={t} /> : script ? <div className={styles.storyboardSections}>
         <section><h3>{t(["Combination elements", "组合元素"])}</h3>
           <p>{script.combination.map(value => t(value.label)).join(" × ")}</p>
         </section>

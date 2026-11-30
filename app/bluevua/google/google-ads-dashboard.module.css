@@ -16,12 +16,12 @@
   font: 14px "Google Dashboard Geist", system-ui, sans-serif;
 }
 :global(.dark) .root, :global(.dark) .drawer {
-  --page: #191a1d;
-  --surface: #232529;
-  --foreground: #f1f2f3;
-  --muted: #adb4be;
-  --border: #3b3e43;
-  --soft: #303338;
+  --page: var(--night-chrome);
+  --surface: var(--night-panel);
+  --foreground: var(--night-text);
+  --muted: var(--night-muted);
+  --border: var(--night-outline);
+  --soft: var(--night-hover);
 }
 .root { display: flex; min-height: 100dvh; background: var(--page); }
 .sidebar, .drawer { display: flex; flex-direction: column; width: 228px; padding: 24px 14px 12px; background: var(--page); }
@@ -83,3 +83,5 @@
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes slide-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
 @keyframes slide-out { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+
+:global(.dark) .root { background: transparent; }

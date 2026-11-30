@@ -5,40 +5,21 @@ import { ScriptCopy, SceneTable, CreativeRationale } from "./video-artifact-deta
 import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Award, ChevronDown } from "lucide-react";
+import { Award } from "lucide-react";
 import { CustomerAccount } from "@/app/script-lab/customer-account";
 import { Card } from "@/components/ui/card";
 import { scriptLabSectionPath } from "@/lib/script-lab-navigation";
 import type { LocalizedText } from "@/lib/script-lab-project";
-import type { CombinationElement } from "@/lib/script-lab-sample-batch";
 import { sameComplianceTarget, type ComplianceReport } from "@/lib/script-lab-compliance";
 import { videoIdPattern, type VideoBatch } from "@/lib/script-lab-video-jobs";
 import { batchName } from "./batch-name";
 import { useVideoBatch, useVideoJobs } from "./use-video-jobs";
 import { CompletedComplianceReport } from "./compliance-report";
-import { ScriptDetailSections } from "./script-detail-sections";
+import { CombinationTags, ScriptDetailSections } from "./script-detail-sections";
 import styles from "./workbench.module.css";
 import { ExampleActions, SelectionToggle } from "./excellent-examples";
 
 type Props = { customer: boolean; t: (text: LocalizedText) => string };
-function CombinationTags({ elements, t }: { elements: CombinationElement[]; t: Props["t"] }) {
-  const tags = <span className={`${styles.combination} ${styles.candidateDifferences}`}>
-    {elements.map(element => <span key={element.key} data-dimension={element.key}>
-      <span>{t(element.name)}</span> <strong><code>{element.code}</code> {t(element.label)}</strong>
-    </span>)}
-  </span>;
-  if (elements.length < 2) return tags;
-  return <details className={styles.compactCombination}>
-    <summary>
-      {tags}
-      <span className={styles.combinationChevron} title={t(["Show or hide combination details", "展开或收起组合详情"])}>
-        <ChevronDown size={16} aria-hidden="true" />
-        <span className="sr-only">{t(["Show or hide combination details", "展开或收起组合详情"])}</span>
-      </span>
-    </summary>
-  </details>;
-}
-
 export function ScriptCandidates({ customer, canReview, t }: Props & { canReview: boolean }) {
   const path = scriptLabSectionPath("candidates", customer);
   const params = useSearchParams();
