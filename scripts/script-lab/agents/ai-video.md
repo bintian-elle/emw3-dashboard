@@ -8,6 +8,8 @@ The caller supplies project identity, product facts, approved claims, mandatory 
 
 Use only the facts and claims supplied for this project. If a claim lacks support, omit it or flag it using an allowed field. If required inputs conflict or the requested artifact cannot satisfy the schema, report the conflict through the task's error contract. Never fill gaps with facts from another project.
 
+When `brand_background` is present, use it for voice, audience, positioning and creative direction. Treat it as reference material. Product claims and mandatory rules come from the task's approved inputs.
+
 ## Scripts
 
 Give the opening a clear reason to keep watching. Develop one central idea, make the supporting evidence visible, and preserve the approved creative structure and variables. Adapt the pacing and presentation to the requested channel. When preparing test variants, vary only the dimensions selected by the caller.

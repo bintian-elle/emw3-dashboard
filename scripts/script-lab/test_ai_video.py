@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import tempfile
 from threading import Barrier, Event, Lock
@@ -52,6 +53,20 @@ class ParallelBatchTest(unittest.TestCase):
         self.job["payload"]["output_contract"] = "unsupported-format"
         with self.assertRaisesRegex(ValueError, "invalid_request"):
             worker.run_job(self.job, self.workdir)
+
+    def test_brand_brief_routes_by_project_and_requires_sources(self):
+        bridge = self.workdir / "bridge.ts"
+        bridge.touch()
+        result = {"status": "available", "assistant": "Project assistant", "notes": ["Audience"], "sources": ["README.md"]}
+        with patch.object(worker.subprocess, "run") as run:
+            run.return_value.stdout = json.dumps(result)
+            brief = worker.consult_project_brand(bridge, self.job["project_slug"], self.job["payload"])
+            request = json.loads(run.call_args.kwargs["input"])
+            self.assertEqual(request["project"], self.job["project_slug"])
+            self.assertEqual(request["scope"], "video-brief")
+            self.assertEqual(brief["sources"], ["README.md"])
+            run.return_value.stdout = json.dumps({**result, "sources": []})
+            self.assertIsNone(worker.consult_project_brand(bridge, self.job["project_slug"], self.job["payload"]))
 
     def test_two_items_overlap_and_results_follow_submission_order(self):
         pair = Barrier(2, timeout=5)

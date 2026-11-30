@@ -34,3 +34,20 @@ test('Builder background exposes testing instructions only for a Bluevua request
   assert.equal(result.status,'available');
  }
 });
+
+test('video brief uses project sources and a bounded creative consultation', async () => {
+ const result = await consultBrandAssistant({project:'biceek',scope:'video-brief',prompt:'Prepare a creative brief.',metrics:{}},{
+  readContext:async file=>{
+   assert.ok(file.startsWith('/home/ubuntu/work/emw3-anc/biceek/'));
+   return 'Brand background';
+  },
+  runner:async request=>{
+   assert.equal(request.assistant,'AI-Biceek');
+   assert.equal(request.timeoutMs,120000);
+   assert.match(request.prompt,/brand voice, audiences, positioning/);
+   assert.match(request.prompt,/Omit comparisons, quantitative claims, technical specifications and promises/);
+   return JSON.stringify({notes:['Creative direction'],sources:['README.md']});
+  },
+ });
+ assert.deepEqual(result,{assistant:'AI-Biceek',notes:['Creative direction'],sources:['README.md'],status:'available'});
+});

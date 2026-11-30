@@ -523,7 +523,32 @@ def agent_prompt(stage, *, platform=None):
     return "\n\n".join(parts)
 
 
-def run_job(job, workdir, *, max_workers=2):
+def consult_project_brand(bridge, project_id, payload):
+    if not bridge or not bridge.is_file():
+        return None
+    request = {
+        "project": project_id,
+        "scope": "video-brief",
+        "prompt": "Prepare brand background for this short-form video batch.",
+        "metrics": {
+            "product": payload.get("product_name"),
+            "task": payload["mode"],
+            "creative_selection": payload.get("combination"),
+        },
+    }
+    try:
+        response = subprocess.run(["node", "--experimental-strip-types", str(bridge)],
+                                  input=json.dumps(request, ensure_ascii=False), text=True,
+                                  capture_output=True, check=True, timeout=135)
+        result = json.loads(response.stdout)
+        if result["status"] == "available" and result["notes"] and result["sources"]:
+            return {"assistant": result["assistant"], "notes": result["notes"], "sources": result["sources"]}
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return None
+    return None
+
+
+def run_job(job, workdir, *, max_workers=2, brand_bridge=None):
     payload = job["payload"]
     project_id = job["project_slug"]
     if (payload.get("project_id", project_id) != project_id
@@ -539,6 +564,12 @@ def run_job(job, workdir, *, max_workers=2):
         "Do not claim it has received human approval."
     )
     job = {**job, "stop": Event()}
+    brand_background = None
+    if brand_bridge and brand_bridge.is_file():
+        update(job, "researching", 0)
+        brand_background = consult_project_brand(brand_bridge, project_id, payload)
+        if job_cancelled(job):
+            raise JobCancelled()
     references = {}
     reference_lock = Lock()
     progress_lock = Lock()
@@ -585,6 +616,8 @@ def run_job(job, workdir, *, max_workers=2):
                 "google_trends":references.get(market), "instagram":"unavailable", "tiktok_details":"unavailable",
                 "project_context":"Use the supplied baseline and rule evidence; unverified facts must stay pending.",
             }}
+            if brand_background:
+                context["brand_background"] = brand_background
             if script_mode:
                 rules = payload["rules"]
                 context["selected_elements"] = item["selected_elements"]
@@ -692,13 +725,18 @@ def main():
     parser.add_argument("--parallel-items", type=int, choices=(1, 2), default=1)
     parser.add_argument("--project", help="Only claim tasks for this project ID")
     parser.add_argument("--prompt-dir", type=Path, help="Override the isolated model working directory")
+    parser.add_argument("--brand-bridge", type=Path, default=Path(os.environ.get(
+        "AI_VIDEO_BRAND_BRIDGE",
+        Path.home() / "work/bintian/emw3-dashboard/scripts/ai-dashboard-brand-assist.ts",
+    )))
     options = parser.parse_args()
     while True:
         job = claim(options.project)
         if job:
             try:
                 try:
-                    run_job(job, options.prompt_dir, max_workers=options.parallel_items)
+                    run_job(job, options.prompt_dir, max_workers=options.parallel_items,
+                            brand_bridge=options.brand_bridge)
                 except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError):
                     update(job, "failed", 0, error="worker_error")
             except JobCancelled:
