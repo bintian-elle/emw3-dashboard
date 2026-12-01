@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {ensureLinkIdentity} from './link-identity.mjs';
 import {parseDate} from '@internationalized/date';
 import {days,timeframe,aggregateRows,flowRows,campaignRows,statistics,replaceSlice,localDay,mergeCoverage} from './model.mjs';
 
@@ -65,6 +66,7 @@ export async function collect(db,api,{start,end,onProgress=()=>{},resume=false,f
  await task('links',async()=>{
   const pages=await aggregate({metric_id:metric('Clicked Email'),measurements:['count','unique'],interval:'day',timezone:'US/Eastern',filter:filters,by:['$message','$variation','URL']});const messageCampaign=new Map((await db.query('SELECT campaign_message_id,campaign_id FROM dim_campaign_message')).rows.map(r=>[r.campaign_message_id,r.campaign_id]));const messageFlows=new Map((await db.query('SELECT flow_message_id,flow_id FROM dim_flow_message')).rows.map(r=>[r.flow_message_id,r.flow_id]));const rows=[];
   for(const r of rangeRows(aggregateRows(pages,['count','unique']),start,end)){const [message,variation,url]=r.dimensions;if(typeof message!=='string'||typeof url!=='string')throw Error('Invalid click identity');const campaign=campaignMap.has(message)?message:messageCampaign.get(message),flow=messageFlows.get(message);const source=campaign?'campaign':flow?'flow':'unknown';const campaignMessage=campaign?(messageCampaign.has(variation)?variation:messageCampaign.has(message)?message:null):null;rows.push({message_key:`${source}:${message}:${variation??''}`,date:r.date,link_url:url,total_clicks:r.count,unique_clicks:r.unique,campaign_id:campaign??null,campaign_message_id:campaignMessage,variation_id:variation??'',source_type:source,flow_id:flow??null,flow_message_id:flow?message:null,source_message_id:message});}
+  await ensureLinkIdentity(db);
   await replaceSlice(db,'fact_email_link_daily','date',start,end,rows);return rows.length;
  });
  await task('subscribers',async()=>{
@@ -75,4 +77,4 @@ export async function collect(db,api,{start,end,onProgress=()=>{},resume=false,f
  });
  return outcomes;
 }
-export function safeError(error){const message=String(error?.message??'');const status=message.match(/Klaviyo HTTP (\d{3})/);if(status)return `Klaviyo HTTP ${status[1]}`;if(/timeout|timed out/i.test(message))return 'request_timeout';if(/^[A-Z0-9]{5}$/.test(error?.code??''))return `database_${error.code}`;return message.replace(/https?:\/\/\S+|pk_[A-Za-z0-9_-]+|postgres(?:ql)?:\S+/g,'[redacted]').slice(0,200);}
+export function safeError(error){const message=String(error?.message??'');const status=message.match(/Klaviyo HTTP (\d{3})/);if(status)return `Klaviyo HTTP ${status[1]}`;if(/timeout|timed out/i.test(message))return 'request_timeout';if(error?.code==='23505'&&error.constraint==='uq_email_link_daily_variation')return 'duplicate_click_rows_at_message_link_date_variation';if(/^[A-Z0-9]{5}$/.test(error?.code??''))return `database_${error.code}`;return message.replace(/https?:\/\/\S+|pk_[A-Za-z0-9_-]+|postgres(?:ql)?:\S+/g,'[redacted]').slice(0,200);}
