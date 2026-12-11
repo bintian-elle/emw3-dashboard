@@ -1,0 +1,14 @@
+[Unit]
+Description=Refresh Biceek Script Lab Google Trends
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/work/emw3-anc/video
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/collect-trends.py --google-only
+ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/analyze-google-trends.py
+TimeoutStartSec=25min
+UMask=0077

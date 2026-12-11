@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useDeferredValue, useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, ChevronUp, Pencil, Plus, Sparkles, X } from "lucide-react";
-import { Dialog, DropdownMenu } from "radix-ui";
+import { Check, ChevronDown, ChevronRight, Pencil, Plus, Sparkles, X } from "lucide-react";
+import { DropdownMenu } from "radix-ui";
 import { CustomerAccount } from "@/app/script-lab/customer-account";
 import { Card } from "@/components/ui/card";
 import type { LocalizedText } from "@/lib/script-lab-project";
-import { dimensionParticipatesInCombinations, ruleCanBeSelected, ruleLayers, ruleStatuses, type RuleDimension, type RuleLayer, type RuleStatus, type ScriptLabRule } from "@/lib/script-lab-rules";
+import { ruleCanBeSelected, ruleLayers, ruleStatuses, type RuleDimension, type RuleLayer, type RuleStatus, type ScriptLabRule } from "@/lib/script-lab-rules";
 import { CascadeConnections, type CascadeSegment } from "./cascade-connections";
 import { DimensionEditor } from "./dimension-editor";
 import { newVariable, RuleEditor, type RuleEditorInput } from "./rule-editor";
@@ -17,14 +17,17 @@ import type { VideoJob } from "@/lib/script-lab-video-jobs";
 import { VideoJobProgress } from "./video-job-progress";
 import { useVideoJobs, videoEndpoint } from "./use-video-jobs";
 import { useGeneratorSelection, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
+import { ConfirmInternalVideoPlan, InternalVideoBatchSettings, InternalVideoChat, InternalVideoReferences, VideoReferenceTitle, StudioDialog, useInternalVideoStudio } from "./internal-video-studio";
+import { parsePlan, type VideoPlan } from "@/lib/script-lab-video-plan";
+import studioStyles from "./internal-video-studio.module.css";
 import { useScriptLabRules } from "./use-script-lab-rules";
+import { grokErrorMessage, grokGenerating, useGrokJob } from "./use-grok-job";
 import rulesStyles from "./rules.module.css";
 import styles from "./script-generator.module.css";
 
-const generatorConnections: CascadeSegment[] = [
+const referenceVariableConnections: CascadeSegment[] = [
   { from: '[data-connection="layer"][aria-pressed="true"]', to: '[data-connection="dimensions"]', toOffset: 44 },
   { from: '[data-connection="dimension"][aria-pressed="true"]', to: '[data-connection="picker"]', toOffset: 44 },
-  { from: '[data-connection="picker"]', to: '[data-connection="preview"]', fromOffset: 44, toOffset: 62 },
 ];
 
 type Translate = (pair: LocalizedText) => string;
@@ -38,7 +41,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
 }) {
   const trendId = useSearchParams().get("trend");
   const endpoint = customer ? "/script-lab/rules" : "/ai-tools/script-lab/rules";
-  const library = useScriptLabRules(endpoint, { enabled: !pending, cacheScope: selectionScope });
+  const library = useScriptLabRules(endpoint, { enabled: !pending, cacheScope: customer ? selectionScope : `internal-v2:${selectionScope}` });
   const detailsReady = useDeferredValue(library.rules !== null, false);
   const details = detailsReady ? library.rules : null;
   const canEdit = !pending && detailsReady;
@@ -47,15 +50,20 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const [editor, setEditor] = useState<RuleEditorInput | "dimension" | null>(null);
   const [notice, setNotice] = useState("");
   const [preparing, setPreparing] = useState(false);
-  const [prepared, setPrepared] = useState<{ key: string; error?: string }>();
-  const [excludedCount, setExcludedCount] = useState(0);
   const [submitted, setSubmitted] = useState<VideoJob>();
-  const jobKey = `emw3:script-lab:biceek:latest-video:${customer ? "public" : "internal"}:${selectionScope}`;
+  const jobKey = `emw3:script-lab:biceek:latest-video:${customer ? "public" : "internal-v2"}:${selectionScope}`;
   const latestJobId = useGeneratorStorage(jobKey);
+  const grokKey = `${jobKey}:grok`;
+  const pendingGrok = useGeneratorStorage(grokKey);
+  const grokId = pendingGrok && pendingGrok === latestJobId && !customer ? pendingGrok : null;
+  const grokOutcome = useGrokJob(grokId);
   const jobs = useVideoJobs(customer, !pending, canManage ? selectionScope : undefined);
   const stopEndpoint = canManage ? videoEndpoint(customer) : undefined;
-  const job = jobs.find(item => item.id === latestJobId) ?? (submitted?.id === latestJobId ? submitted : undefined);
-  const inProgress = job?.status === "queued" || job?.status === "running";
+  const job = jobs.find(item => item.id === latestJobId) ?? (submitted?.id === latestJobId ? submitted : undefined)
+    ?? (!customer && latestJobId === null ? jobs.filter(item => item.mode === "script" && item.is_mine)
+      .sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at))[0] : undefined);
+  const inProgress = grokId ? !grokOutcome && (!job || job.status === "running")
+    : job?.status === "queued" || job?.status === "running";
   const queue = jobs.filter(item => (item.status === "queued" || item.status === "running") && item.id !== job?.id)
     .sort((a, b) => a.queue_position - b.queue_position);
   const resultUrl = job?.status === "completed" && job.first_script_id
@@ -73,6 +81,8 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     setEditor(next);
   }
   const cascadeRef = useRef<HTMLDivElement>(null);
+  const [contextOpen, setContextOpen] = useState(true);
+  const [contextDialog, setContextDialog] = useState<"settings" | "rules" | "references" | "history">();
   const [layer, setLayer] = useState<RuleLayer>("strategy");
   const [mobileStep, setMobileStep] = useState<"layers" | "dimensions" | "variables">("layers");
   const [dimension, setDimension] = useState<RuleDimension>("MKT");
@@ -91,6 +101,28 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const currentLayer = ruleLayers.find(item => item.id === layer)!;
   const activeDimension = currentGroups.find(group => group.code === dimension);
   const selectedRules = (details ?? []).filter(rule => selected.has(rule.id) && ruleCanBeSelected(rule));
+  const studio = useInternalVideoStudio({
+    enabled: !pending, customer, scope: selectionScope, t, trendId, ruleIds: selectedRules.map(rule => rule.id),
+  });
+  const [confirmation, setConfirmation] = useState<{ plan: VideoPlan; id: string }>();
+  const [planError, setPlanError] = useState("");
+  const variableLabel = (id: string) => {
+    const rule = index.find(item => item.id === id);
+    return rule && dimensions.find(item => item.code === rule.dimension)?.layer !== "constraints" ? rule.label : "";
+  };
+  function adoptPlan(plan: VideoPlan, restoreReferences = false) {
+    const constraintIds = new Set(groups.filter(group => group.layer === "constraints").flatMap(group => group.rules.map(rule => rule.id)));
+    setSelected(previous => new Set([...plan.ruleIds, ...[...previous].filter(id => constraintIds.has(id))]));
+    studio.accept(plan, restoreReferences);
+  }
+  function reviewPlan(plan: VideoPlan) {
+    const valid = parsePlan(plan);
+    if (!valid || !canEdit || preparing || inProgress) return;
+    if (customer && !canManage) { setLoginPrompt(count => count + 1); return; }
+    setPlanError("");
+    setConfirmation({ plan: valid, id: crypto.randomUUID() });
+  }
+
   const query = search.trim().toLowerCase();
   const label = (rule: ScriptLabRule) => t(["en", "zh"]) === "en" && rule.label_en ? rule.label_en : rule.label;
   const count = (items: typeof index) => items.filter(rule => selected.has(rule.id) && ruleCanBeSelected(rule)).length;
@@ -99,13 +131,12 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     ...group,
     visible: (details ?? []).filter(rule => rule.dimension === group.code && [rule.code, rule.label, rule.label_en, rule.notes].some(value => value.toLowerCase().includes(query))),
   })).filter(group => group.visible.length > 0);
-  const factors = groups.filter(dimensionParticipatesInCombinations).map(group => ({ ...group, count: count(group.rules) })).filter(group => group.count > 0);
-  const formula = factors.map(group => `${t(group.label)} ${group.count}`).join(" × ");
-  const combinations = factors.length ? factors.reduce((total, group) => total * group.count, 1) : 0;
-  const varyingLabels = factors.filter(group => group.count > 1).map(group => t(group.label));
-  const constraints = count(groups.filter(group => group.layer === "constraints").flatMap(group => group.rules));
-
   function toggle(items: typeof index, checked: boolean) {
+    if (!checked) {
+      const removed = new Set(items.map(rule => rule.id));
+      const directions = studio.directions.map(direction => ({ ...direction, ruleIds: direction.ruleIds.filter(id => !removed.has(id)) }));
+      studio.setDirections(directions);
+    }
     setSelected(current => {
       const next = new Set(current);
       for (const rule of items.filter(ruleCanBeSelected)) {
@@ -157,44 +188,47 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     }
   }
 
-  const selectionKey = selectedRules.map(rule => `${rule.id}:${rule.revision}`).join(",");
-  const currentPreparation = prepared?.key === selectionKey ? prepared : undefined;
-
   async function prepareParameters() {
-    if (preparing || inProgress || !combinations) return;
+    if (preparing || inProgress || !confirmation) return;
     if (!canManage) {
       setLoginPrompt(count => count + 1);
       return;
     }
     setPreparing(true);
-    setPrepared(undefined);
-    setExcludedCount(0);
+    setPlanError("");
     try {
       const response = await fetch(videoEndpoint(customer), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ selected_rule_ids: selectedRules.map(rule => rule.id), trend_id: trendId }),
+        body: JSON.stringify({ action: "confirm_plan", plan: confirmation.plan, request_id: confirmation.id }),
       });
-      const result = await response.json() as { error?: string; job?: VideoJob; excluded_count?: number };
-      setExcludedCount(result.excluded_count ?? 0);
-      if (response.ok && result.job) {
+      const result = await response.json() as { error?: string; job?: VideoJob; jobId?: string; excluded_count?: number };
+      if (response.ok && (result.job || result.jobId)) {
+        if (confirmation) { adoptPlan(confirmation.plan); setConfirmation(undefined); }
         setSubmitted(result.job);
-        writeGeneratorStorage(jobKey, result.job.id);
+        if (!customer) writeGeneratorStorage(grokKey, result.jobId ?? "");
+        writeGeneratorStorage(jobKey, result.job?.id ?? result.jobId!);
       } else {
         if (result.error === "selection_changed") library.reload();
-        setPrepared({ key: selectionKey, error: result.error ?? "unavailable" });
+        setPlanError(result.error ?? "unavailable");
+        if (result.error === "grok_dispatch_failed") setConfirmation({ ...confirmation, id: crypto.randomUUID() });
       }
     } catch {
-      setPrepared({ key: selectionKey, error: "unavailable" });
+      setPlanError("unavailable");
     } finally {
       setPreparing(false);
     }
   }
 
   const preparationMessages: Record<string, LocalizedText> = {
+    grok_not_configured: ["Grok Bot is not configured.", "Grok Bot 尚未配置。"],
+    grok_dispatch_failed: ["Grok Bot did not accept the request. Try again.", "Grok Bot 未接收请求，请重试。"],
+    persona_unavailable: ["The selected persona is unavailable. Choose another persona and retry.", "所选人设已不可用，请重新选择。"],
+    persona_webhook_not_configured: ["The selected persona has no Grok Bot webhook configured.", "所选人设尚未绑定 Grok Bot Webhook。"],
     pain_matching: ["No combination matches the selected pain-point rules. Check the selling points, evidence, hooks and scenes.", "没有组合符合选中的痛点规则，请核对主卖点、证据、Hook 和场景。"],
     selection_changed: ["The rules have changed. Review your selections and try again.", "规则已更新，请核对勾选后重试。"],
     too_many_combinations: ["Reduce the number of combinations and try again.", "组合数超过单次准备上限，请减少勾选后重试。"],
+    reference_unavailable: ["A selected reference is no longer available. Update your selection and try again.", "部分参考素材已失效，请更新选择后重试。"],
     trend_unavailable: ["This reference is no longer available. Return to trends to choose another.", "该创意参考已过期，请回到流行趋势重新选择。"],
   };
 
@@ -210,55 +244,6 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     </label>;
   }
 
-  const previewTitle = t(["Preview script combinations", "预生成剧本组合"]);
-  const countLabel = countReady ? t([`${combinations.toLocaleString("en")} possible combinations`, `${combinations.toLocaleString("zh")} 个待筛选组合`]) : t(["Combination count · —", "预计组合数 · —"]);
-  const preview = <>
-      <div aria-live="polite" className={styles.stack}>
-        <p className={styles.formula}>
-          {!countReady ? countLabel : factors.length > 0
-            ? `${formula} = ${countLabel}`
-            : t(["Select variables to see a combination count.", "勾选变量后可查看组合数。"])}
-        </p>
-        {countReady && <div className={styles.summary}>
-          <p>{t(["During pre-generation, rules will fill in dimensions you leave unselected.", "未勾选的维度将在预生成时按规则补齐。"])}</p>
-
-          <p>{t([
-            `Allowed this round: ${varyingLabels.join(", ") || "—"}`,
-            `本轮可替换：${varyingLabels.join("、") || "—"}`,
-          ])}</p>
-          <p>{t([
-            `Active constraints: ${constraints}`,
-            `启用的约束：${constraints} 条`,
-          ])}</p>
-        </div>}
-      </div>
-      <div className={styles.actions}>
-        {resultUrl ? <>
-          <Link className={rulesStyles.primary} href={resultUrl}>{t(["View generated scripts", "查看已生成剧本"])}</Link>
-          <button type="button" className={rulesStyles.secondary} onClick={() => writeGeneratorStorage(jobKey, "")}>
-            {t(["Start another batch", "开启新批次"])}
-          </button>
-        </> : <button type="button" className={rulesStyles.primary} disabled={!canEdit || preparing || inProgress || !combinations} onClick={() => void prepareParameters()}>
-          <Sparkles size={16} aria-hidden="true" />{preparing ? t(["Submitting…", "正在提交…"]) : t(["AI pre-generate", "AI预生成"])}
-        </button>}
-        {currentPreparation?.error && <p role="alert" className={rulesStyles.error}>{t(
-          preparationMessages[currentPreparation.error] ?? ["Could not submit generation. Try again.", "无法提交生成，请重试。"],
-        )}</p>}
-      </div>
-      {excludedCount > 0 && <p role="status" className={styles.muted}>{t([
-        `${excludedCount} combinations were excluded before joining the queue because they conflict with pain-point rules.`,
-        `${excludedCount} 个组合与痛点规则不匹配，已在排队前筛除。`,
-      ])}</p>}
-      {job && <div aria-live="polite"><VideoJobProgress key={job.id} job={job} stopEndpoint={stopEndpoint} t={t} /></div>}
-      {!!queue.length && <section className={styles.stack} aria-label={t(["Generation queue", "生成队列"])}>
-        <h3>{t(["Generation queue", "生成队列"])}</h3>
-        {queue.map(item => <div key={item.id}>
-          <p>{item.requested_name} · {t(item.combination)}</p>
-          <VideoJobProgress job={item} stopEndpoint={stopEndpoint} t={t} />
-        </div>)}
-      </section>}
-  </>;
-
   function openLayer(next: RuleLayer) {
     setLayer(next);
     setDimension(dimensions.find(item => item.layer === next)!.code);
@@ -266,10 +251,9 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     setMobileStep("dimensions");
   }
 
-  return <>
-    {trendId && <p className={styles.trendNotice} role="status">{t(["Trend reference selected. It will be sent with your current rules.", "已带入趋势参考，将随当前规则一起提交。"])} <Link href={scriptLabSectionPath("generator", customer)}>{t(["Remove", "移除"])}</Link></p>}
-    <div ref={cascadeRef} className={styles.cascade} data-mobile-step={mobileStep}>
-    <CascadeConnections container={cascadeRef} selection={`${layer}/${dimension}`} segments={generatorConnections} />
+  const variablePanels = <>
+    <CascadeConnections container={cascadeRef} selection={`${layer}/${dimension}`}
+      segments={referenceVariableConnections} />
     {mobileStep !== "layers" && <nav className={styles.mobilePath} aria-label={t(["Current location", "当前位置"])}>
       <ol>
         <li>
@@ -393,34 +377,111 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
       {statusError && <p role="alert" className={rulesStyles.error}>{statusError}</p>}
       <p className="sr-only" role="status">{notice}</p>
     </Card>
-    <aside className={styles.previewAside} data-connection="preview">
-      <Card className={styles.panel}>
-        <h2>{previewTitle}</h2>
-        {preview}
-      </Card>
-    </aside>
-    <Dialog.Root>
-      <div className={styles.drawerBar}>
-        <Dialog.Trigger asChild>
-          <button type="button">
-            <span aria-live="polite">{countLabel}</span>
-            <span className={styles.choiceDetail}>{t(["Details", "详情"])}<ChevronUp size={17} aria-hidden="true" /></span>
-          </button>
-        </Dialog.Trigger>
+  </>;
+
+  const jobActivity = job && <div aria-live="polite"><VideoJobProgress key={job.id} job={job} stopEndpoint={stopEndpoint} t={t} /></div>;
+  const preview = <>
+      {resultUrl && <div className={styles.actions}>
+        <Link className={rulesStyles.primary} href={resultUrl}>{t(["View generated scripts", "查看已生成剧本"])}</Link>
+        <button type="button" className={rulesStyles.secondary} onClick={() => writeGeneratorStorage(jobKey, "")}>
+          {t(["Start another batch", "开启新批次"])}
+        </button>
+      </div>}
+      {grokId && !job && !grokOutcome && <p role="status">{t(grokGenerating)}</p>}
+      {grokOutcome?.issue && <p role="alert" className={rulesStyles.error}>{grokErrorMessage(grokOutcome.issue, t) ?? t(["Could not read the task. Try again.", "暂时无法读取任务，请重试。"])}</p>}
+      {grokOutcome?.job?.status === "failed" && grokOutcome.job.error !== "cancelled" && <p role="alert" className={rulesStyles.error}>
+        {grokErrorMessage(grokOutcome.job.error ?? "grok_failed", t) ?? grokOutcome.job.error}
+      </p>}
+      {!resultUrl && jobActivity}
+      {!!queue.length && <section className={styles.stack} aria-label={t(["Generation queue", "生成队列"])}>
+        <h3>{t(["Generation queue", "生成队列"])}</h3>
+        {queue.map(item => <div key={item.id}>
+          <p>{item.requested_name} · {t(item.combination)}</p>
+          <VideoJobProgress job={item} stopEndpoint={stopEndpoint} t={t} />
+        </div>)}
+      </section>}
+  </>;
+
+  return <>
+      <div className={studioStyles.workspace} data-context-open={contextOpen}>
+        <InternalVideoChat studio={studio} t={t} disabled={!canEdit || preparing || inProgress || (customer && !canManage)}
+          variableLabel={variableLabel} onAdopt={plan => {
+            adoptPlan(plan);
+            if (resultUrl) writeGeneratorStorage(jobKey, "");
+          }} onReview={reviewPlan} onReferences={() => setContextDialog("references")}
+          activity={<div className={studioStyles.activity}>{preview}{resultUrl && jobActivity}</div>}
+          tools={<>
+            <button type="button" onClick={() => setContextDialog("history")}>{t(["History", "历史记录"])}</button>
+            <button type="button" disabled={studio.thinking || preparing || inProgress} onClick={studio.newConversation}><Plus size={15} />{t(["New chat", "新建对话"])}</button>
+            <button type="button" aria-expanded={contextOpen} onClick={() => setContextOpen(open => !open)}>{t(["Context", "上下文"])}</button>
+          </>}
+          context={<>
+            {customer && !canManage && <button type="button" onClick={() => setLoginPrompt(count => count + 1)}>{t(["Sign in to use AI Video", "登录后使用 AI Video"])}</button>}
+            {!customer && <button type="button" onClick={() => setContextDialog("settings")}>{studio.options?.personas?.find(row => row.id === studio.currentPlan.personaId)?.name ?? (studio.currentPlan.personaId === "ellie-brooks" ? "Ellie Brooks" : t(["Persona", "人设"]))}</button>}
+            <button type="button" onClick={() => setContextDialog("rules")}>{selectedRules.filter(rule => rule.dimension === "MKT").map(label).join(" / ") || t(["Market", "市场"])}</button>
+            <button type="button" onClick={() => setContextDialog("settings")}>{t([`${studio.scriptCount} scripts`, `${studio.scriptCount} 条剧本`])}</button>
+            <button type="button" onClick={() => setContextDialog("rules")}>{t([`Rules · ${selectedRules.length}`, `规则 · ${selectedRules.length}`])}</button>
+            <button type="button" onClick={() => setContextDialog("references")}>{t([`References · ${studio.exampleIds.length + studio.trendIds.length}`, `参考素材 · ${studio.exampleIds.length + studio.trendIds.length}`])}</button>
+          </>} />
+        {contextOpen && <aside className={studioStyles.planColumn} aria-label={t(["Active context", "当前上下文"])}>
+          <Card className={studioStyles.contextPanel}>
+            <h2>{t(["Active context", "当前上下文"])}</h2>
+            <div className={`${studioStyles.contextSettings} ${studioStyles.contextPanelScroll}`}>
+              <InternalVideoBatchSettings studio={studio} t={t} hidePersona={customer} />
+              <dl className={studioStyles.contextSummary}>
+                <div><dt>{t(["Market", "市场"])}</dt><dd>{selectedRules.filter(rule => rule.dimension === "MKT").map(label).join(" / ") || "—"}</dd></div>
+                {ruleLayers.map(item => {
+                  const total = count(groups.filter(group => group.layer === item.id).flatMap(group => group.rules));
+                  return total ? <div key={item.id}><dt>{t(item.title)}</dt><dd>{total}</dd></div> : null;
+                })}
+              </dl>
+            </div>
+            <button type="button" className={studioStyles.linkButton} onClick={() => setContextDialog("rules")}>{t(["Configure rules", "配置完整规则"])}</button>
+          </Card>
+          <Card className={studioStyles.contextPanel}>
+            <h2>{t(["Selected references", "已选参考素材"])}</h2>
+            <div className={`${studioStyles.selectedReferenceList} ${studioStyles.contextPanelScroll}`}>
+            {(["exampleIds", "trendIds"] as const).flatMap(kind => studio[kind].map(id => {
+              const option = (kind === "exampleIds" ? studio.options?.examples : studio.options?.trends)?.find(item => item.id === id);
+              return <div className={studioStyles.selectedReference} key={`${kind}:${id}`}>
+                {option ? <VideoReferenceTitle option={option} t={t} /> : <span>{t(["Unavailable reference", "暂不可用的素材"])}</span>}
+                <button type="button" aria-label={t(["Remove reference", "移除素材"])} onClick={() => studio.toggleReference(kind, id)}><X size={15} /></button>
+              </div>;
+            }))}
+            </div>
+            <button type="button" className={studioStyles.linkButton} onClick={() => setContextDialog("references")}><Plus size={15} />{t(["Search references", "搜索并添加素材"])}</button>
+          </Card>
+        </aside>}
       </div>
-      <Dialog.Portal>
-        <Dialog.Overlay className={rulesStyles.overlay} />
-        <Dialog.Content className={styles.drawer} aria-describedby={undefined}>
-          <div className={styles.drawerHeader}>
-            <Dialog.Title>{previewTitle}</Dialog.Title>
-            <Dialog.Close asChild>
-              <button type="button" aria-label={t(["Close preview", "关闭组合预览"])}><X size={20} aria-hidden="true" /></button>
-            </Dialog.Close>
-          </div>
-          {preview}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+      {!resultUrl && <footer className={studioStyles.generationFooter}>
+        <span className={studioStyles.generationCount}>
+          {inProgress ? t(["Generation in progress", "正在生成"]) : studio.validCount
+            ? t([`${studio.scriptCount} scripts planned`, `计划生成 ${studio.scriptCount} 条剧本`]) : null}
+        </span>
+        <button type="button" className={rulesStyles.primary}
+          disabled={!canEdit || preparing || inProgress || !studio.validCount || !parsePlan(studio.currentPlan)}
+          onClick={() => reviewPlan(studio.currentPlan)}>
+          <Sparkles size={16} aria-hidden="true" />
+          {t(["Confirm plan and generate", "确认计划并生成"])}
+        </button>
+      </footer>}
+      {contextDialog === "rules" && <StudioDialog wide title={t(["Configure rules", "配置完整规则"])} onClose={() => setContextDialog(undefined)}>
+        <div className={studioStyles.referenceVariables}>
+          <div ref={cascadeRef} className={`${styles.cascade} ${styles.referenceCascade}`} data-mobile-step={mobileStep}>{variablePanels}</div>
+        </div>
+      </StudioDialog>}
+      {contextDialog === "settings" && <StudioDialog title={t(["Batch settings", "人设与剧本条数"])} onClose={() => setContextDialog(undefined)}>
+        <InternalVideoBatchSettings studio={studio} t={t} hidePersona={customer} />
+      </StudioDialog>}
+      {contextDialog === "references" && <InternalVideoReferences studio={studio} t={t} onClose={() => setContextDialog(undefined)} />}
+      {contextDialog === "history" && <StudioDialog title={t(["Chat history", "对话历史"])} onClose={() => setContextDialog(undefined)}>
+        {!studio.history.length && <p>{t(["No archived conversations yet.", "暂无已归档对话。"])}</p>}
+        <ul className={studioStyles.historyList}>{studio.history.map(entry => <li key={entry.id}>
+          <button type="button" disabled={studio.thinking || preparing || inProgress} onClick={() => {
+            adoptPlan(studio.restoreConversation(entry), true); setContextDialog(undefined);
+          }}><strong>{entry.messages[0]?.text}</strong><time dateTime={entry.at}>{new Date(entry.at).toLocaleString(t(["en", "zh"]))}</time></button>
+        </li>)}</ul>
+      </StudioDialog>}
     {!canManage && loginPrompt > 0 && <div hidden>
       <CustomerAccount key={loginPrompt} email={null} autoOpen returnTo="/script-lab/generator" />
     </div>}
@@ -445,6 +506,9 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         setNotice(method === "DELETE" ? t(["Variable deleted.", "变量已删除。"]) : t(["Variable saved.", "变量已保存。"]));
         setEditor(null);
       }} />}
-    </div>
+    {confirmation && <ConfirmInternalVideoPlan customer={customer} plan={confirmation.plan} t={t} options={studio.options} busy={preparing}
+        error={planError ? t(preparationMessages[planError] ?? ["Could not submit generation. Try again.", "无法提交生成，请重试。"]) : undefined}
+        variableLabel={variableLabel} onClose={() => { if (!preparing) setConfirmation(undefined); }}
+        onConfirm={() => void prepareParameters()} />}
   </>;
 }

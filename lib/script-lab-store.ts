@@ -6,11 +6,18 @@ import { Pool } from "pg";
 import type { ScriptLabProject } from "./script-lab-project";
 
 const run = promisify(execFile);
-const database = "emw3_script_lab";
-let pool: Pool | undefined;
+const databases = { public: "emw3_script_lab", internal: "emw3_script_lab_internal" } as const;
+export type ScriptLabVisibility = keyof typeof databases;
+const pools: Partial<Record<ScriptLabVisibility, Pool>> = {};
 
 export async function queryScriptLab<Row extends Record<string, unknown>>(query: string, params: string[] = [], localTimeout = 8000): Promise<Row[]> {
-  if (process.env.NODE_ENV === "development" && process.platform !== "linux") {
+  return queryScriptLabFor("public", query, params, localTimeout);
+}
+
+export async function queryScriptLabFor<Row extends Record<string, unknown>>(visibility: ScriptLabVisibility, query: string, params: string[] = [], localTimeout = visibility === "internal" ? 18000 : 8000): Promise<Row[]> {
+  const database = databases[visibility];
+  const forwardedSocket = process.env.NODE_ENV === "development" ? process.env.SCRIPT_LAB_DEV_PG_SOCKET : undefined;
+  if (!forwardedSocket && process.env.NODE_ENV === "development" && process.platform !== "linux") {
     // SSH runs psql as the EC2 login using peer authentication. Encode bound values for psql.
     const sql = query.replace(/\$(\d+)/g, (_, number: string) => {
       const hex = Buffer.from(params[Number(number) - 1], "utf8").toString("hex");
@@ -26,9 +33,10 @@ export async function queryScriptLab<Row extends Record<string, unknown>>(query:
     return stdout.trim() ? stdout.trim().split("\n").map((line) => JSON.parse(line) as Row) : [];
   }
 
-  pool ??= new Pool({
+  const pool = pools[visibility] ??= new Pool({
     database,
-    host: "/var/run/postgresql",
+    host: forwardedSocket || "/var/run/postgresql",
+    user: forwardedSocket ? "ubuntu" : undefined,
     max: 2,
     connectionTimeoutMillis: 5000,
     statement_timeout: 5000,
@@ -38,9 +46,9 @@ export async function queryScriptLab<Row extends Record<string, unknown>>(query:
 }
 
 /** Both entry points use the same EC2 record. Public reads only accept published Biceek data. */
-export async function loadScriptLabProject(visibility: "public" | "internal"): Promise<ScriptLabProject | null> {
+export async function loadScriptLabProject(visibility: ScriptLabVisibility): Promise<ScriptLabProject | null> {
   const published = visibility === "public" ? " AND is_published" : "";
-  const [project] = await queryScriptLab<ScriptLabProject & Record<string, unknown>>(
+  const [project] = await queryScriptLabFor<ScriptLabProject & Record<string, unknown>>(visibility,
     `SELECT slug, brand, product, workspace FROM script_lab.projects WHERE slug = 'biceek'${published}`,
   );
   return project ?? null;

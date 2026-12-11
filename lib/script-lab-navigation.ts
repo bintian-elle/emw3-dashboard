@@ -4,13 +4,16 @@ const sectionSlugs = {
   results: "results",
   rules: "rule-library",
   examples: "excellent-examples",
+  persona: "persona-generator",
   trends: "trends",
 } as const;
 
 export type ScriptLabSection = keyof typeof sectionSlugs;
 
-export function scriptLabSectionFromSlug(slug: string) {
-  return (Object.keys(sectionSlugs) as ScriptLabSection[]).find(section => sectionSlugs[section] === slug);
+export function scriptLabSectionFromSlug(slug: string, customer = false) {
+  return (Object.keys(sectionSlugs) as ScriptLabSection[]).find(
+    section => sectionSlugs[section] === slug && (!customer || section !== "persona"),
+  );
 }
 
 export function scriptLabSectionPath(section: ScriptLabSection, customer: boolean) {
@@ -19,7 +22,7 @@ export function scriptLabSectionPath(section: ScriptLabSection, customer: boolea
 
 export function isPublicScriptLabSectionPath(pathname: string) {
   const slug = pathname.slice("/script-lab/".length);
-  return pathname.startsWith("/script-lab/") && Boolean(scriptLabSectionFromSlug(slug) || scriptLabRetiredSection(slug));
+  return pathname.startsWith("/script-lab/") && Boolean(scriptLabSectionFromSlug(slug, true) || scriptLabRetiredSection(slug));
 }
 
 export function scriptLabRetiredSection(slug: string): ScriptLabSection | undefined {

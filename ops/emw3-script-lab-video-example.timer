@@ -1,0 +1,10 @@
+[Unit]
+Description=Process pending internal Script Lab video examples
+
+[Timer]
+OnActiveSec=3s
+OnUnitInactiveSec=8s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

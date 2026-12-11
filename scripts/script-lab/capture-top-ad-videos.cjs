@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-// Runs on EC2 against the existing authenticated AI Video Chrome window.
+// Runs on EC2 against the Chrome window used to read the ranking.
 const fs = require("node:fs");
 const { homedir } = require("node:os");
 const { join } = require("node:path");
+const markets = require("./top-ads-markets.json");
+const market = process.env.SCRIPT_LAB_TOP_ADS_MARKET || "GB";
+if (!Object.hasOwn(markets, market)) throw Error("Unsupported TikTok market");
 const sleep = time => new Promise(resolve => setTimeout(resolve, time));
-const profile = join(homedir(), ".local/share/ai-video-tiktok-chrome");
+const profile = process.env.SCRIPT_LAB_TOP_ADS_PROFILE || join(homedir(), ".local/share/ai-video-tiktok-chrome");
 const port = Number(fs.readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]);
 const base = `http://127.0.0.1:${port}`;
 const anchor = 'a[href*="/creativecenter/topads/"]';
@@ -26,8 +29,8 @@ async function main() {
   const tab = tabs.find(tab => tab.type === "page" &&
     (!process.env.SCRIPT_LAB_TOP_ADS_TAB_ID || tab.id === process.env.SCRIPT_LAB_TOP_ADS_TAB_ID) &&
     tab.url.startsWith("https://ads.tiktok.com/business/creativecenter/inspiration/topads/pc/en") &&
-    ["GB", "7"].every((value, index) => new URL(tab.url).searchParams.get(index ? "period" : "region") === value));
-  if (!tab) throw Error("Open the authenticated UK last-7-days desktop Top Ads tab");
+    [market, "7"].every((value, index) => new URL(tab.url).searchParams.get(index ? "period" : "region") === value));
+  if (!tab) throw Error(`Open the ${market} last-7-days desktop Top Ads tab`);
   const socket = new WebSocket(tab.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true });
@@ -55,6 +58,12 @@ async function main() {
   }
   const ev = async expression => (await call("Runtime.evaluate", { expression, returnByValue: true })).result.value;
   const move = (x, y) => call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  const dismissIntro = () => ev(`(() => {
+    const button = document.querySelector('button[aria-label="Close"][class*="CreativeCenterRevampPopup_closeButton"]');
+    if (!button?.getBoundingClientRect().width) return false;
+    button.click();
+    return true;
+  })()`);
   const findCard = id => `(() => {
     const a = [...document.querySelectorAll(${JSON.stringify(anchor)})].find(a => a.href.match(/topads\\/(\\d+)/)?.[1] === ${JSON.stringify(id)});
     let c = a;
@@ -63,10 +72,13 @@ async function main() {
   })()`;
   try {
     await call("Page.bringToFront");
-    const valid = await ev(`(() => {const t=document.body?.innerText||"";return t.includes("United Kingdom")&&t.includes("Last 7 days")&&t.includes("See analytics")})()`);
-    if (!valid) throw Error("UK seven-day filters or cards are not visible");
+    const valid = await ev(`(() => {const t=document.body?.innerText||"";
+      return t.split("Sort by:")[0].split("\\n").some(line=>line.trim()===${JSON.stringify(markets[market])})&&
+        t.includes("Last 7 days")&&t.includes("See analytics")})()`);
+    if (!valid) throw Error(`${market} seven-day filters or cards are not visible`);
     for (const id of ids) {
       try {
+        if (await dismissIntro()) await sleep(1000);
         await move(10, 100);
         const point = await ev(`(() => {
           const c=${findCard(id)};if(!c)return null;

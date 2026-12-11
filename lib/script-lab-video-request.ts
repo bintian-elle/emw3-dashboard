@@ -12,7 +12,7 @@ import { loadScriptLabProject } from "./script-lab-store";
 const maxPreviewItems = 1000;
 
 export async function prepareScriptLabVideoRequest(input: string[] | { sourceScript: SampleScript; sourceBatchId: string; sourceRevision: string; reviewNote: string }, visibility: "public" | "internal") {
-  const [project, library, examples] = await Promise.all([loadScriptLabProject(visibility), listScriptLabLibrary(), loadExampleReferences(visibility)]);
+  const [project, library, examples] = await Promise.all([loadScriptLabProject(visibility), listScriptLabLibrary(visibility), loadExampleReferences(visibility)]);
   if (!project) return { error: "project_unavailable" } as const;
 
   const revision = Array.isArray(input) ? undefined : input;

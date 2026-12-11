@@ -11,6 +11,7 @@ export type TrendItem = {
   market: string | null;
   publishedAt: string | null;
   observedAt?: string;
+  collectionMode?: "guest" | "signed-in";
   coverageHours: number;
   cover?: string;
   video?: string;

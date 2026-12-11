@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh UK TikTok Top Ads each morning
+Description=Refresh TikTok Top Ads across Script Lab markets each morning
 
 [Timer]
 OnCalendar=*-*-* 08:00:00 Europe/London

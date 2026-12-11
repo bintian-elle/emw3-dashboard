@@ -30,10 +30,17 @@ export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const host = request.headers.get("host")?.toLowerCase() ?? "";
   const publicScriptLabHost = host === SCRIPT_LAB_PUBLIC_HOST;
+  if (pathname === "/api/script-lab/callback" && request.method === "POST" && (publicScriptLabHost || isLocalScriptLabHost(host))) {
+    const headers = new Headers(request.headers);
+    headers.delete("cookie");
+    headers.delete("authorization");
+    return NextResponse.next({ request: { headers } });
+  }
   const scriptLabPage = pathname === "/script-lab" || isPublicScriptLabSectionPath(pathname);
   const scriptLabVerify = pathname === "/script-lab/verify";
   const scriptLabRules = pathname === "/script-lab/rules";
   const scriptLabBaselines = pathname === "/script-lab/baselines";
+  const scriptLabPlan = pathname === "/script-lab/plan";
   const scriptLabPrepare = pathname === "/script-lab/prepare";
   const scriptLabReviews = pathname === "/script-lab/reviews";
   const scriptLabTrendFeed = pathname === "/script-lab/trend-feed";
@@ -43,12 +50,12 @@ export async function proxy(request: NextRequest) {
   const scriptLabCompany = pathname === "/script-lab/company-session";
   const scriptLabAccount = pathname === "/script-lab/account";
   const publicScriptLabLogo = pathname === "/brand/biceek-wordmark.png" || pathname === "/brand/emw3-wordmark.png";
-  if (publicScriptLabHost || (isLocalScriptLabHost(host) && (scriptLabPage || scriptLabVerify || scriptLabAccount || scriptLabRules || scriptLabBaselines || scriptLabPrepare || scriptLabReviews || scriptLabTrendFeed || scriptLabTrendMedia || scriptLabHistory || scriptLabGoogle || publicScriptLabLogo))) {
+  if (publicScriptLabHost || (isLocalScriptLabHost(host) && (scriptLabPage || scriptLabVerify || scriptLabAccount || scriptLabRules || scriptLabBaselines || scriptLabPrepare || scriptLabPlan || scriptLabReviews || scriptLabTrendFeed || scriptLabTrendMedia || scriptLabHistory || scriptLabGoogle || publicScriptLabLogo))) {
     const read = request.method === "GET" || request.method === "HEAD";
     const asset = publicScriptLabLogo || /^\/ai-tools\/script-lab\/(?:commute|home|shop|travel|reveal)\.webp$/.test(pathname);
     const rulesWrite = scriptLabRules && ["POST", "PATCH", "DELETE"].includes(request.method);
-    if (!(read && (scriptLabPage || scriptLabVerify || scriptLabRules || scriptLabBaselines || scriptLabPrepare || scriptLabReviews || scriptLabTrendFeed || scriptLabTrendMedia || scriptLabHistory || scriptLabGoogle || asset))
-      && !(request.method === "POST" && (scriptLabAccount || scriptLabPrepare || scriptLabReviews))
+    if (!(read && (scriptLabPage || scriptLabVerify || scriptLabRules || scriptLabBaselines || scriptLabPrepare || scriptLabPlan || scriptLabReviews || scriptLabTrendFeed || scriptLabTrendMedia || scriptLabHistory || scriptLabGoogle || asset))
+      && !(request.method === "POST" && (scriptLabAccount || scriptLabPrepare || scriptLabPlan || scriptLabReviews))
       && !(scriptLabCompany && ["POST", "DELETE"].includes(request.method)) && !rulesWrite) {
       return new NextResponse(null, { status: 404 });
     }
@@ -57,13 +64,13 @@ export async function proxy(request: NextRequest) {
     const customerCookies: string[] = [];
     const companyCookieName = publicScriptLabHost ? SCRIPT_LAB_COMPANY_COOKIE : SESSION_COOKIE;
     const companyCookie = request.cookies.get(companyCookieName)?.value;
-    if ((scriptLabPage || scriptLabRules || scriptLabPrepare || scriptLabReviews || scriptLabHistory) && companyCookie && /^[A-Za-z0-9_.-]{1,2048}$/.test(companyCookie)) {
+    if ((scriptLabPage || scriptLabRules || scriptLabPrepare || scriptLabPlan || scriptLabReviews || scriptLabHistory) && companyCookie && /^[A-Za-z0-9_.-]{1,2048}$/.test(companyCookie)) {
       customerCookies.push(`${publicScriptLabHost ? companyCookieName : SCRIPT_LAB_LOCAL_COMPANY_COOKIE}=${companyCookie}`);
     }
     const customerLanguage = request.cookies.get(scriptLabLanguageCookie)?.value;
     headers.delete("cookie");
     headers.delete("authorization");
-    if ((scriptLabPage || scriptLabAccount || scriptLabRules || scriptLabPrepare || scriptLabReviews || scriptLabHistory) && customerSession && /^[a-f0-9]{64}$/.test(customerSession)) {
+    if ((scriptLabPage || scriptLabAccount || scriptLabRules || scriptLabPrepare || scriptLabPlan || scriptLabReviews || scriptLabHistory) && customerSession && /^[a-f0-9]{64}$/.test(customerSession)) {
       customerCookies.push(`${scriptLabCookie}=${customerSession}`);
     }
     if ((scriptLabPage || scriptLabVerify || scriptLabHistory) && (customerLanguage === "en" || customerLanguage === "zh")) {
@@ -74,11 +81,13 @@ export async function proxy(request: NextRequest) {
     if (!asset && !scriptLabTrendMedia) response.headers.set("Cache-Control", "private, no-store");
     return response;
   }
-  if (scriptLabPage || scriptLabVerify || scriptLabAccount || scriptLabRules || scriptLabBaselines || scriptLabPrepare || scriptLabReviews || scriptLabTrendFeed || scriptLabTrendMedia || scriptLabHistory || scriptLabCompany || scriptLabGoogle) return new NextResponse(null, { status: 404 });
+  if (scriptLabPage || scriptLabVerify || scriptLabAccount || scriptLabRules || scriptLabBaselines || scriptLabPrepare || scriptLabPlan || scriptLabReviews || scriptLabTrendFeed || scriptLabTrendMedia || scriptLabHistory || scriptLabCompany || scriptLabGoogle) return new NextResponse(null, { status: 404 });
   // Local-only AI tools preview; production authentication is unchanged.
   // Bundled open-source font files are static assets, not protected report data.
   if (/^\/fonts\/overpass\/(?:overpass-(?:400|500|600|700|800)\.ttf|OFL\.txt)$/.test(pathname)) return NextResponse.next();
-  if (process.env.NODE_ENV === "development" && ["localhost", "127.0.0.1", "[::1]"].includes(request.nextUrl.hostname) && (pathname === "/ai-tools" || pathname.startsWith("/ai-tools/") || pathname.startsWith("/api/ai-dashboard/"))) return NextResponse.next();
+  if (isLocalScriptLabHost(host) && request.method === "GET" &&
+    (pathname === "/brand/bluevua-logo.svg" || pathname === "/brand/biceek-icon.svg" || pathname === "/api/script-lab/trends")) return NextResponse.next();
+  if (process.env.NODE_ENV === "development" && ["localhost", "127.0.0.1", "[::1]"].includes(request.nextUrl.hostname) && (pathname === "/ai-tools" || pathname.startsWith("/ai-tools/") || pathname.startsWith("/api/ai-dashboard/") || /^\/api\/script-lab\/jobs\/[\da-f-]{36}$/i.test(pathname))) return NextResponse.next();
   const serviceToken=request.cookies.get(CODEX_SITE_COOKIE)?.value||request.headers.get("authorization")?.replace(/^Bearer /, "");
   if(await validCodexSiteToken(serviceToken)){
     if(!codexReadPath(request.method,pathname))return NextResponse.json({error:"Codex service access is read-only."},{status:403});

@@ -1,0 +1,15 @@
+[Unit]
+Description=Refresh Biceek Script Lab Instagram trends
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=SCRIPT_LAB_FFMPEG=/home/ubuntu/.local/share/script-lab/top-ads-worker/ffmpeg
+ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/collect-trends.py --instagram-only
+ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/analyze-instagram.py
+ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/analyze-instagram.py --internal
+TimeoutStartSec=45min
+UMask=0077

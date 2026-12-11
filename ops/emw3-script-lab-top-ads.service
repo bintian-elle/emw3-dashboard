@@ -1,5 +1,5 @@
 [Unit]
-Description=Refresh Biceek Script Lab UK TikTok Top Ads
+Description=Refresh Biceek Script Lab TikTok Top Ads as a guest
 Wants=network-online.target
 After=network-online.target
 OnFailure=emw3-script-lab-top-ads-notify.service
@@ -9,6 +9,6 @@ Type=oneshot
 User=ubuntu
 WorkingDirectory=/home/ubuntu/.local/share/script-lab/top-ads-worker
 Environment=SCRIPT_LAB_FFMPEG=/home/ubuntu/.local/share/script-lab/top-ads-worker/ffmpeg
-ExecStart=/bin/bash /home/ubuntu/.local/share/script-lab/top-ads-worker/refresh-uk-top-ads.sh
+ExecStart=/bin/bash /home/ubuntu/.local/share/script-lab/top-ads-worker/refresh-uk-top-ads.sh --guest --all-markets
 TimeoutStartSec=65min
 UMask=0077

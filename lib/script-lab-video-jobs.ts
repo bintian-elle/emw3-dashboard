@@ -9,7 +9,9 @@ export type VideoJob = {
   mode: VideoMode;
   status: "queued" | "running" | "completed" | "failed" | "cancelled";
   can_cancel?: boolean;
+  is_mine?: boolean;
   stage: string;
+  provider?: "grok" | "chatgpt" | null;
   recent_events: { at: string; stage: string; processed: number; item_no?: number; reason?: string }[];
   issues: { code: string; count: number }[];
   requested_name: string;

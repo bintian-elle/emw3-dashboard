@@ -13,6 +13,7 @@ const stages: Record<string, LocalizedText> = {
   validating: ["Validating rules", "核对组合与规则"],
   researching: ["Fetching references", "读取参考资料"],
   generating: ["Generating", "AI 正在生成"],
+  grok_pending: ["Generating (about 1–2 minutes)", "生成中（约 1–2 分钟）"],
   storyboarding: ["Generating storyboard", "正在生成分镜"],
   checking_storyboard: ["Checking storyboard compliance", "分镜合规自检中"],
   checking: ["Checking compliance", "合规自检中"],
@@ -83,7 +84,7 @@ export function VideoJobProgress({ job: currentJob, stopEndpoint, t }: {
       </Badge>
       <span>{job.status === "completed" ? job.generated_count : job.processed}/{job.total}</span>
     </div>
-    {job.status === "running" && <progress value={job.processed} max={job.total} aria-label={t(["Generation progress", "生成进度"])} />}
+    {job.status === "running" && <progress value={job.stage === "grok_pending" ? undefined : job.processed} max={job.total} aria-label={t(["Generation progress", "生成进度"])} />}
     {canStop && <div className={styles.actions}>
       <button type="button" className={rulesStyles.danger} disabled={stopping} onClick={() => void stop()}>
         <Square size={14} aria-hidden="true" />

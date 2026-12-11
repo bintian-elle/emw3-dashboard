@@ -1,14 +1,19 @@
 #!/usr/bin/env node
-// Read the visible UK 7-day For You list from AI Video's existing Chrome.
+// Read the visible seven-day For You list from AI Video's Chrome.
 const { readFileSync } = require("node:fs");
 const { homedir } = require("node:os");
 const { join } = require("node:path");
+const markets = require("./top-ads-markets.json");
 
-const profile = join(homedir(), ".local/share/ai-video-tiktok-chrome");
+const market = process.env.SCRIPT_LAB_TOP_ADS_MARKET || "GB";
+if (!Object.hasOwn(markets, market)) throw new Error("Unsupported TikTok market");
+
+const profile = process.env.SCRIPT_LAB_TOP_ADS_PROFILE || join(homedir(), ".local/share/ai-video-tiktok-chrome");
 const port = Number(readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0]);
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid Chrome debug port");
 
-const limit = 20;
+const guest = process.argv.includes("--guest");
+const limit = guest ? 5 : 20;
 const cardLink = 'a[href*="/creativecenter/topads/"]';
 const closeIntro = `(() => {
   const button = document.querySelector('button[aria-label="Close"][class*="CreativeCenterRevampPopup_closeButton"]');
@@ -35,13 +40,15 @@ const snapshot = `(() => {
     const poster = [...card.querySelectorAll('img,[style*="background-image"]')].find(e => e.getBoundingClientRect().width > 100);
     const cover = poster && (poster.currentSrc || getComputedStyle(poster).backgroundImage.match(/^url\\(["']?(https:[^"')]+)/)?.[1]);
     const caption = lines.slice(2, lines.indexOf("Likes") - 1).join(" ");
-    rows.push({id, rank: rows.length + 1, url: url.origin + "/business/creativecenter/topads/" + id + "/pc/en?countryCode=GB&period=7",
+    rows.push({id, rank: rows.length + 1, url: url.origin + "/business/creativecenter/topads/" + id + "/pc/en?countryCode=${market}&period=7",
       title: lines[1], caption, cover, metrics});
   }
-  const market = /United Kingdom/i.test(text);
+  const filterText = text.split("Sort by:")[0];
+  const market = filterText.split("\\n").some(line => line.trim() === ${JSON.stringify(markets[market])});
   const period = /Last 7 days/i.test(text);
   const sort = /For You/i.test(text);
   return { matches: market && period && sort, market, period, sort, width: innerWidth,
+    guestLimitShown: /log in to access all top ads/i.test(text),
     needsLogin: text.split("\\n").some(line => ["log in", "login", "sign in"].includes(line.trim().toLowerCase())), rows };
 })()`;
 
@@ -84,7 +91,7 @@ async function main() {
     const url = new URL(tab.url);
     return url.origin === "https://ads.tiktok.com" &&
       url.pathname.includes("/inspiration/topads/pc/") &&
-      url.searchParams.get("region") === "GB" && url.searchParams.get("period") === "7";
+      url.searchParams.get("region") === market && url.searchParams.get("period") === "7";
   });
   const candidates = await Promise.allSettled(tabs.map(async tab => {
     const page = connect(tab);
@@ -101,17 +108,18 @@ async function main() {
         if (!loaded) throw Error("Could not verify a fresh desktop page");
       }
       let data;
-      const readyDeadline = Date.now() + 140_000;
+      const readyDeadline = Date.now() + (guest ? 45_000 : 140_000);
       do {
         if (await page.evaluate(closeIntro)) {
           console.error("Dismissed the Seedance introduction.");
           await new Promise(resolve => setTimeout(resolve, 1000));
         }
         data = await page.evaluate(snapshot);
-        if (data?.matches && !data.needsLogin && data.rows.length > 4) break;
+        if (data?.matches && (guest ? data.rows.length >= limit || (data.guestLimitShown && data.rows.length > 0)
+          : !data.needsLogin && data.rows.length >= 5)) break;
         await new Promise(resolve => setTimeout(resolve, 3000));
       } while (Date.now() < readyDeadline);
-      if (data.matches && data.rows.length && data.rows.length < limit) {
+      if (!guest && data.matches && data.rows.length && data.rows.length < limit) {
         for (let attempt = 0; attempt < 3 && data.rows.length < limit; attempt++) {
           await page.evaluate(`(() => {
             const last = [...document.querySelectorAll(${JSON.stringify(cardLink)})].at(-1);
@@ -128,16 +136,16 @@ async function main() {
       page.close();
     }
   }));
-  const best = candidates.flatMap(result => result.status === "fulfilled" && result.value?.matches && !result.value.needsLogin ? [result.value] : [])
+  const best = candidates.flatMap(result => result.status === "fulfilled" && result.value?.matches && (guest || !result.value.needsLogin) ? [result.value] : [])
     .sort((a, b) => b.rows.length - a.rows.length)[0];
   const items = best?.rows ?? [];
-  if (!items.length && (candidates.some(result => result.status === "fulfilled" && result.value?.needsLogin)
+  if (!guest && !items.length && (candidates.some(result => result.status === "fulfilled" && result.value?.needsLogin)
     || (!tabs.length && pageTargets.some(tab => tab.type === "page" && tab.url?.startsWith("https://ads.tiktok.com/i18n/login"))))) {
-    console.error("TikTok Creative Center requires sign-in on the UK desktop page");
+    console.error("TikTok Creative Center requires sign-in on the desktop page for", market);
     process.exitCode = 23;
     return;
   }
-  if (items.length < 18) {
+  if (items.length < (guest ? 1 : 18)) {
     for (const result of candidates) {
       if (result.status === "rejected") console.error(result.reason.message);
       else if (result.value) {
@@ -148,13 +156,13 @@ async function main() {
     if (!tabs.length) {
       const paths = pageTargets.filter(tab => tab.type === "page" && tab.url?.startsWith("https://ads.tiktok.com/"))
         .map(tab => new URL(tab.url).pathname);
-      console.error("No UK desktop tab; visible TikTok paths:", paths.join(", "));
+      console.error("No matching desktop tab; visible TikTok paths:", paths.join(", "));
     }
   }
-  const result = { market: "GB", periodDays: 7, sort: "For You", fetchedAt: new Date().toISOString(),
+  const result = { market, periodDays: 7, sort: "For You", access: guest ? "guest" : "signed-in", fetchedAt: new Date().toISOString(),
     complete: items.length >= limit, items: items.slice(0, limit), tabId: best?.tabId };
   process.stdout.write(JSON.stringify(result) + "\n");
-  if (!result.complete) process.exitCode = 2;
+  if (!(guest ? items.length : result.complete)) process.exitCode = 2;
 }
 
 main().catch(error => {

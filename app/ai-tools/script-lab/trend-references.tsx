@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, ExternalLink, Play, TrendingUp, X } from "lucide-react";
+import { ChevronDown, ChevronUp, ExternalLink, Play, Plus, TrendingUp, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
@@ -180,9 +180,118 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
   const [loading, setLoading] = useState(true);
   const [source, setSource] = useState<TrendSource>("tiktok");
   const [market, setMarket] = useState("");
+  const [addingTopic, setAddingTopic] = useState(false);
+  const [newTopic, setNewTopic] = useState("");
+  const [topicStatus, setTopicStatus] = useState<"saving" | "invalid" | "error" | "saved" | null>(null);
+  const [activeTopic, setActiveTopic] = useState("bikecommuting");
+  const [savedTopic, setSavedTopic] = useState<string | null>(null);
+  const [collectionStatus, setCollectionStatus] = useState<"submitting" | "queued" | "running" | "done" | "failed" | null>(null);
+  const [deletingTopic, setDeletingTopic] = useState<string | null>(null);
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const [feedRefresh, setFeedRefresh] = useState(0);
+  const topicCacheKey = "script-lab:biceek:instagram-topics:internal";
+  const cachedTopics = useGeneratorStorage(topicCacheKey);
+  let topics: string[] = ["bikecommuting"];
+  if (cachedTopics) {
+    try { topics = JSON.parse(cachedTopics) as string[]; } catch {}
+  }
+  const useTopicFilter = !customer && source === "instagram";
+  const visibleTopic = topics.includes(activeTopic) ? activeTopic : topics[0];
+
+  useEffect(() => {
+    if (customer) return;
+    const controller = new AbortController();
+    void fetch("/ai-tools/script-lab/instagram-topics", { signal: controller.signal })
+      .then(async response => {
+        if (response.ok) writeGeneratorStorage(topicCacheKey, JSON.stringify((await response.json()).topics));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [customer]);
+
+  async function addTopic() {
+    setTopicStatus("saving");
+    try {
+      const response = await fetch("/ai-tools/script-lab/instagram-topics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hashtag: newTopic }),
+      });
+      if (!response.ok) {
+        setTopicStatus(response.status === 400 ? "invalid" : "error");
+        return;
+      }
+      const result = await response.json() as { topics: string[]; hashtag: string };
+      writeGeneratorStorage(topicCacheKey, JSON.stringify(result.topics));
+      setNewTopic("");
+      setAddingTopic(false);
+      setActiveTopic(result.hashtag);
+      setSavedTopic(result.hashtag);
+      setCollectionStatus(null);
+      setTopicStatus("saved");
+    } catch {
+      setTopicStatus("error");
+    }
+  }
+  async function collectTopic() {
+    if (!savedTopic) return;
+    setCollectionStatus("submitting");
+    try {
+      const response = await fetch("/ai-tools/script-lab/instagram-topics", {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hashtag: savedTopic }),
+      });
+      setCollectionStatus(response.ok ? "queued" : "failed");
+    } catch {
+      setCollectionStatus("failed");
+    }
+  }
+
+  async function deleteTopic(tag: string) {
+    setDeletingTopic(tag);
+    setDeleteFailed(false);
+    try {
+      const response = await fetch("/ai-tools/script-lab/instagram-topics", {
+        method: "DELETE", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hashtag: tag }),
+      });
+      if (!response.ok) throw new Error("delete_failed");
+      writeGeneratorStorage(topicCacheKey, JSON.stringify((await response.json()).topics));
+      if (tag === savedTopic) {
+        setSavedTopic(null);
+        setTopicStatus(null);
+        setCollectionStatus(null);
+      }
+      setFeedRefresh(value => value + 1);
+    } catch {
+      setDeleteFailed(true);
+    } finally {
+      setDeletingTopic(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!savedTopic || (collectionStatus !== "queued" && collectionStatus !== "running")) return;
+    const controller = new AbortController();
+    const interval = window.setInterval(async () => {
+      try {
+        const response = await fetch(`/ai-tools/script-lab/instagram-topics?hashtag=${encodeURIComponent(savedTopic)}`,
+          { signal: controller.signal });
+        if (!response.ok) {
+          if (response.status === 404) setCollectionStatus("failed");
+          return;
+        }
+        const { status } = await response.json();
+        if (status) setCollectionStatus(status);
+        if (status === "done") setFeedRefresh(value => value + 1);
+      } catch {}
+    }, 3000);
+    return () => { window.clearInterval(interval); controller.abort(); };
+  }, [savedTopic, collectionStatus]);
+
   useEffect(() => {
     const controller = new AbortController();
-    void fetch(customer ? "/script-lab/trend-feed" : "/api/script-lab/trends", { signal: controller.signal })
+    void fetch(customer ? "/script-lab/trend-feed" : "/api/script-lab/trends?workspace=internal", { signal: controller.signal })
       .then(async response => {
         if (!response.ok) return;
         const next = await response.json() as TrendFeed;
@@ -191,16 +300,16 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
       .catch(() => undefined)
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [cacheKey, customer]);
+  }, [cacheKey, customer, feedRefresh]);
 
   const instagramRange = feed.instagramHours === 720 ? t(["Last 30 days", "近 30 天"])
     : feed.instagramHours === 168 ? t(["Last 7 days", "近 7 天"]) : t(["Hashtags", "话题库"]);
   const labels = {
     tiktok: t(["TikTok · Last 7 days", "TikTok · 近 7 天"]),
-    instagram: `Instagram · ${instagramRange}`,
+    instagram: `Instagram · ${customer ? instagramRange : t(["Hashtags", "话题库"])}`,
     google: t(["Google Trends · Last 24h", "Google Trends · 近 24 小时"]),
   };
-  const items = feed.items.filter(item => item.source === source && (!market || item.market === market));
+  const items = feed.items.filter(item => item.source === source && (useTopicFilter ? item.hashtag === `#${visibleTopic}` : !market || item.market === market));
 
   return <div className={styles.feed}>
     <nav className={`${candidateStyles.scriptBatchList} ${styles.sourceTabs}`} aria-label={t(["Source", "来源"])}>
@@ -210,10 +319,40 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
     </nav>
     <Card className={`${candidateStyles.panel} ${candidateStyles.candidateTabPanel}`}>
       <div className={styles.selects}>
-        <label>{t(["Market", "目标市场"])} <select value={market} onChange={event => setMarket(event.target.value)}>
+        {useTopicFilter ? <>
+          {topics.map(tag => <span className={styles.topicTag} key={tag}>
+            <button type="button" className={styles.topicSelect} aria-pressed={visibleTopic === tag}
+              onClick={() => setActiveTopic(tag)}>#{tag}</button>
+            <button type="button" className={styles.deleteTopic} disabled={deletingTopic !== null}
+              aria-label={t([`Delete #${tag}`, `删除 #${tag}`])} onClick={() => void deleteTopic(tag)}>
+              <X size={11} aria-hidden="true" />
+            </button>
+          </span>)}
+          {deleteFailed && <span role="status">{t(["Could not delete the hashtag.", "暂时无法删除话题。"])}</span>}
+          <button type="button" className={styles.addTopic} aria-label={t(["Add hashtag", "新增话题"])}
+            aria-expanded={addingTopic} onClick={() => { setAddingTopic(!addingTopic); setTopicStatus(null); }}>
+            <Plus size={16} aria-hidden="true" />
+          </button>
+          {addingTopic && <form className={styles.topicForm} onSubmit={event => { event.preventDefault(); void addTopic(); }}>
+            <input aria-label={t(["New hashtag", "新话题"])} placeholder="#bikecommuting" value={newTopic}
+              onChange={event => setNewTopic(event.target.value)} required maxLength={101} />
+            <button type="submit" disabled={topicStatus === "saving"}>{t(["Add", "添加"])}</button>
+          </form>}
+          {topicStatus === "invalid" && <span role="status">{t(["Enter a single hashtag without spaces.", "请输入一个不含空格的话题。"])}</span>}
+          {topicStatus === "error" && <span role="status">{t(["Could not save this hashtag.", "暂时无法保存话题。"])}</span>}
+          {topicStatus === "saved" && <span className={styles.topicForm}>
+            <span role="status">{collectionStatus === "submitting" || collectionStatus === "queued" ? t(["Collection queued.", "采集已排队。"])
+              : collectionStatus === "running" ? t(["Collecting…", "正在采集…"])
+              : collectionStatus === "done" ? t(["Collection complete.", "采集完成。"])
+              : collectionStatus === "failed" ? t(["Collection failed.", "采集失败。"])
+              : t(["Saved for the next daily refresh.", "已保存，将在下次每日任务中采集。"])}</span>
+            <button type="button" disabled={collectionStatus === "submitting" || collectionStatus === "queued" || collectionStatus === "running"}
+              onClick={() => void collectTopic()}>{t(["Collect now", "立即采集"])}</button>
+          </span>}
+        </> : <label>{t(["Market", "目标市场"])} <select value={market} onChange={event => setMarket(event.target.value)}>
           <option value="">{t(["All markets", "全部市场"])}</option>
           {trendMarkets.map(code => <option key={code} value={code}>{t(marketNames[code])} ({code === "GB" ? "UK" : code})</option>)}
-        </select></label>
+        </select></label>}
       </div>
     {!items.length && <p className={styles.empty} role="status">{loading ? t(["Loading references…", "正在读取创意素材…"]) :
       source === "instagram" && !feed.instagramHours ? t(["No verified Instagram references yet. The feed checks 7 days first, then up to 30 days.", "暂时没有已核实的 Instagram 素材。话题库优先取近 7 天，素材不足时扩大到近 30 天。"])
@@ -227,7 +366,7 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
         return <Card key={item.id} className={styles.card}>
           <div className={styles.media}>
             <Preview item={item} customer={customer} t={t} />
-            <div className={styles.badges}><span>{names[item.source]}{item.market ? ` · ${item.market === "GB" ? "UK" : item.market}` : ""}</span><span title={item.hashtag}>{t([
+            <div className={styles.badges}><span>{names[item.source]}{item.market ? ` · ${item.market === "GB" ? "UK" : item.market}` : ""}</span>{useTopicFilter && item.hashtag && <span>{item.hashtag}</span>}<span title={item.hashtag}>{t([
               item.coverageHours === 24 ? "Last 24h" : `Last ${item.coverageHours / 24} days`,
               item.coverageHours === 24 ? "近 24 小时" : `近 ${item.coverageHours / 24} 天`,
             ])}</span></div>

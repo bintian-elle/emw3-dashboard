@@ -3,13 +3,15 @@
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Award, ArrowLeft, BarChart3, Boxes, FileText, Layers, Menu, Sparkles, TrendingUp, X } from "lucide-react";
+import { Award, ArrowLeft, BarChart3, Boxes, FileText, Layers, Menu, ScanFace, Sparkles, TrendingUp, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useSiteLanguage } from "@/components/application/dashboard/site-language-provider";
 import { Card } from "@/components/ui/card";
 import type { LocalizedText, ScriptLabProject } from "@/lib/script-lab-project";
+import type { PersonaRecord } from "@/lib/script-lab-persona";
 import { scriptLabSectionFromSlug, scriptLabSectionPath, type ScriptLabSection } from "@/lib/script-lab-navigation";
 import { ExcellentExamples } from "./excellent-examples";
+import { PersonaGenerator } from "./persona-generator";
 import { ScriptCandidates } from "./script-candidates";
 import { ScriptGenerator } from "./script-generator";
 import { RuleLibrary } from "./rule-library";
@@ -17,6 +19,7 @@ import { TrendReferences } from "./trend-references";
 import styles from "./workbench.module.css";
 
 const sections = [
+  { id: "persona", label: ["Persona management", "人设管理"], icon: ScanFace },
   { id: "generator", label: ["Script generation", "剧本生成"], icon: Sparkles },
   { id: "candidates", label: ["Script candidates", "剧本候选"], icon: FileText },
   { id: "results", label: ["Test results", "测试结果"], icon: BarChart3 },
@@ -28,7 +31,7 @@ const sections = [
 export function ScriptLabShell({ publicView, children }: { publicView: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const slug = pathname.split("/").filter(Boolean).at(-1) ?? "";
-  const section = slug === "rule-history" ? "rules" : scriptLabSectionFromSlug(slug);
+  const section = slug === "rule-history" ? "rules" : scriptLabSectionFromSlug(slug, publicView);
   const { language } = useSiteLanguage();
   const t = (pair: LocalizedText) => pair[language === "zh" ? 1 : 0];
   const [drawer, setDrawer] = useState(false);
@@ -42,7 +45,7 @@ export function ScriptLabShell({ publicView, children }: { publicView: boolean; 
         <select id={drawer ? "mobile-lab-project" : "lab-project"} value="biceek" disabled><option value="biceek">Biceek</option></select>
       </div>}
       <nav className={styles.nav} aria-label={t(["Script Lab workspace", "脚本工作区"])}>
-        {sections.map(({ id, label, icon: Icon }) => (
+        {sections.filter(({ id }) => !publicView || id !== "persona").map(({ id, label, icon: Icon }) => (
           <Link key={id} href={scriptLabSectionPath(id, publicView)} aria-current={section === id ? "page" : undefined} onNavigate={() => setDrawer(false)}>
             <Icon size={18} aria-hidden="true" />{t(label)}
           </Link>
@@ -74,7 +77,7 @@ export function ScriptLabShell({ publicView, children }: { publicView: boolean; 
   );
 }
 
-export default function ScriptLabWorkbench({ project, publicView, canManageRules, section, ruleSourceUrl, selectionScope = "guest", projectLoading = false }: {
+export default function ScriptLabWorkbench({ project, publicView, canManageRules, section, ruleSourceUrl, selectionScope = "guest", projectLoading = false, personaExamples }: {
   project?: ScriptLabProject;
   publicView: boolean;
   canManageRules: boolean;
@@ -82,6 +85,7 @@ export default function ScriptLabWorkbench({ project, publicView, canManageRules
   ruleSourceUrl?: string;
   selectionScope?: string;
   projectLoading?: boolean;
+  personaExamples?: PersonaRecord[];
 }) {
   const { brand, product } = project ?? { brand: "Biceek", product: "Findhoo 200" };
   const { language } = useSiteLanguage();
@@ -98,6 +102,7 @@ export default function ScriptLabWorkbench({ project, publicView, canManageRules
     {section === "generator" && <ScriptGenerator customer={publicView} canManage={canManageRules} pending={projectLoading} selectionScope={selectionScope} t={t} />}
 
     {section === "examples" && <ExcellentExamples customer={publicView} canManage={canManageRules} t={t} />}
+    {section === "persona" && !publicView && <PersonaGenerator t={t} language={language} selectionScope={selectionScope} examples={personaExamples} />}
     {section === "rules" && <RuleLibrary customer={publicView} canManage={canManageRules} sourceUrl={ruleSourceUrl} t={t} />}
 
     {section === "trends" && <TrendReferences customer={publicView} t={t} />}

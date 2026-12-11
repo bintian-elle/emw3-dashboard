@@ -10,7 +10,7 @@ export function videoEndpoint(customer: boolean) {
 
 export function useVideoJobs(customer: boolean, active = true, controlScope?: string) {
   const endpoint = videoEndpoint(customer);
-  const sharedKey = `script-lab:video-jobs:v1:${endpoint}`;
+  const sharedKey = `script-lab:video-jobs:${customer ? "v1" : "v2"}:${endpoint}`;
   const key = controlScope ? `${sharedKey}:controls:${controlScope}` : sharedKey;
   const shared = useGeneratorStorage(sharedKey);
   const snapshot = useGeneratorStorage(key);
@@ -28,11 +28,11 @@ export function useVideoJobs(customer: boolean, active = true, controlScope?: st
       } catch {
         // Keep the last successful snapshot during reconnects.
       }
-      if (!controller.signal.aborted) timer = setTimeout(poll, 2500);
+      if (!controller.signal.aborted) timer = setTimeout(poll, customer ? 2500 : 5000);
     }
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [endpoint, active, key, controlScope]);
+  }, [endpoint, active, key, controlScope, customer]);
   return jobs;
 }
 
@@ -42,7 +42,7 @@ export function parseStored<T>(raw: string | null): T | undefined {
 
 export function useVideoBatch(customer: boolean, batchId: string | null) {
   const endpoint = videoEndpoint(customer);
-  const key = `script-lab:video-batch:v1:${endpoint}:${batchId ?? ""}`;
+  const key = `script-lab:video-batch:${customer ? "v1" : "v2"}:${endpoint}:${batchId ?? ""}`;
   const loaded = parseStored<VideoBatch>(useGeneratorStorage(key));
   const [failedId, setFailedId] = useState<string>();
   useEffect(() => {

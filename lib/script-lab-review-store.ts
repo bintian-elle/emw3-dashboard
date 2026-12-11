@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { sampleScriptBatch } from "./script-lab-sample-batch";
-import { queryScriptLab } from "./script-lab-store";
+import { queryScriptLabFor } from "./script-lab-store";
 import type { RuleActor } from "./script-lab-rules";
 import type { ScriptReview, ScriptRevision } from "./script-lab-review";
 
@@ -17,7 +17,7 @@ export function currentScriptRevision(scriptId: unknown) {
 }
 
 export function loadScriptReviews(visibility: "public" | "internal", batchId = reviewBatchId, revisions = currentScriptRevisions) {
-  return queryScriptLab<ScriptReview>(
+  return queryScriptLabFor<ScriptReview>(visibility,
     `SELECT DISTINCT ON (r.script_id) r.script_id, r.script_revision, r.decision, r.note, r.id::text AS approval_id
        FROM script_lab.script_reviews r
        JOIN script_lab.projects p ON p.slug=r.project_slug
@@ -30,7 +30,7 @@ export function loadScriptReviews(visibility: "public" | "internal", batchId = r
 }
 
 export async function saveScriptReview(review: ScriptReview, actor: RuleActor, visibility: "public" | "internal", batchId = reviewBatchId) {
-  const [result] = await queryScriptLab<ScriptReview>(
+  const [result] = await queryScriptLabFor<ScriptReview>(visibility,
     `INSERT INTO script_lab.script_reviews
        (project_slug, batch_id, script_id, script_revision, decision, note, actor_scope, actor_email)
        SELECT p.slug, $1, $2, $3, $4, $5, $6, $7 FROM script_lab.projects p
