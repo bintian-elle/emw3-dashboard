@@ -74,6 +74,7 @@ function Preview({ item, customer, t }: { item: TrendItem; customer: boolean; t:
 
 function WeeklyVideo({ item, t }: { item: TrendItem & { weekly: NonNullable<TrendItem["weekly"]> }; t: Translate }) {
   const [playing, setPlaying] = useState(false);
+  const [failedCover, setFailedCover] = useState<string>();
   const { weekly } = item;
   const postId = item.id.split(":").at(-1);
   const instagramPath = item.url.match(/^https:\/\/(?:www\.)?instagram\.com(\/(?:reel|p)\/[A-Za-z0-9_-]+)\/?$/)?.[1];
@@ -87,9 +88,15 @@ function WeeklyVideo({ item, t }: { item: TrendItem & { weekly: NonNullable<Tren
     return { label, value: value && /^\d+$/.test(value) ? metricFormatter.format(Number(value)) : (label === "views" ? views : undefined) ?? "—" };
   });
   const posted = weekly.performance.match(/\bposted\s+([A-Za-z]{3}\s+\d{1,2})/i)?.[1];
-  return <Card className={styles.card}>
+  return <Card className={`${styles.card} ${styles.weeklyCard}`}>
     <div className={styles.media}>
       <div className={styles.visual}>
+        {!playing && item.cover && item.cover !== failedCover && (
+          // Supplier thumbnails are refreshed with the source post.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.cover} alt="" loading="lazy" referrerPolicy="no-referrer"
+            onError={() => setFailedCover(item.cover)} />
+        )}
         {playing && embed ? <iframe className={styles.weeklyEmbed} src={embed} title={item.title}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
           : embed ? <button type="button" className={styles.playCover}
@@ -105,9 +112,6 @@ function WeeklyVideo({ item, t }: { item: TrendItem & { weekly: NonNullable<Tren
       </div>)}
     </dl>
     <CreativeSummary item={item} t={t} titleDetail={posted ? `${t(metricNames.date)} ${posted}` : undefined} />
-    <div className={styles.actions}>
-      <a href={item.url} target="_blank" rel="noreferrer">{t(["Watch original", "查看原视频"])} <ExternalLink size={13} /></a>
-    </div>
   </Card>;
 }
 

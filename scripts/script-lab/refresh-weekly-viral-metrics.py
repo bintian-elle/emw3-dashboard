@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Read public counters for exact post IDs in the weekly video feed."""
+"""Read public counters and original covers for the weekly video feed."""
 from concurrent.futures import ThreadPoolExecutor
 import json
 import re
@@ -29,6 +29,7 @@ def parse_post(html, platform, post_id):
             "comments": (node.get("edge_media_to_comment") or {}).get("count"),
         }
         media = node.get("video_url")
+        cover = node.get("display_url")
     else:
         script = re.search(r'<script[^>]*id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', html, re.S)
         if not script:
@@ -39,10 +40,20 @@ def parse_post(html, platform, post_id):
         stats = node.get("statsV2") or node.get("stats") or {}
         counters = {label: stats.get(field) for label, field in
                     (("views", "playCount"), ("likes", "diggCount"), ("comments", "commentCount"), ("shares", "shareCount"))}
-        media = (node.get("video") or {}).get("playAddr")
+        video = node.get("video") or {}
+        media = video.get("playAddr")
+        cover = video.get("cover") or video.get("originCover")
+    if isinstance(cover, str):
+        image = urlsplit(cover)
+        cdn_hosts = (".cdninstagram.com", ".fbcdn.net") if platform == "instagram" else (".tiktokcdn.com", ".tiktokcdn-us.com", ".tiktokcdn-eu.com")
+        if (image.scheme != "https" or image.username or image.password or image.port
+                or not (image.hostname or "").endswith(cdn_hosts)):
+            cover = None
+    else:
+        cover = None
     return {"metrics": [{"label": label, "value": str(value)} for label, value in counters.items()
                         if (isinstance(value, int) and not isinstance(value, bool) and value >= 0)
-                        or (isinstance(value, str) and value.isascii() and value.isdecimal())], "media": media}
+                        or (isinstance(value, str) and value.isascii() and value.isdecimal())], "media": media, "cover": cover}
 
 
 def read_public_post(source):
@@ -62,17 +73,23 @@ def refresh(item):
         source = COMMON["source_from_url"](item["url"])
         if item["id"] != f"viral-format:{source['key']}":
             raise ValueError("Unexpected source ID")
-        counters = read_public_post(source).get("metrics", [])
-        if counters:
+        post = read_public_post(source)
+        counters = post.get("metrics", [])
+        updates = {"metrics": counters} if counters else {}
+        if post.get("cover"):
+            updates["cover"] = post["cover"]
+        if updates:
             db(f"""
                 WITH updated AS (
-                  UPDATE script_lab.trend_references SET item=item || jsonb_build_object(
-                    'metrics', {sql_text(json.dumps(counters))}::jsonb, 'metricsObservedAt', now())
+                  UPDATE script_lab.trend_references SET item=item || {sql_text(json.dumps(updates))}::jsonb
+                    || CASE WHEN {str(bool(counters)).lower()}
+                         THEN jsonb_build_object('metricsObservedAt', now()) ELSE '{{}}'::jsonb END
                   WHERE id={sql_text(item['id'])} AND item->>'url'={sql_text(item['url'])}
                   RETURNING id
                 ) SELECT to_json(count(*)) FROM updated;
             """)
-        print(f"{item['id']}: {', '.join(count['label'] for count in counters) or 'no public counters'}", flush=True)
+        print(f"{item['id']}: {', '.join(count['label'] for count in counters) or 'no public counters'}"
+              f"; cover {'available' if post.get('cover') else 'unavailable'}", flush=True)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"{item['id']}: public counters unavailable ({type(exc).__name__})", flush=True)
 
