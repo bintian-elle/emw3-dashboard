@@ -15,9 +15,10 @@ type Props = {
   entries: RuleHistoryEntry[] | null;
   hasNextPage: boolean;
   needsLogin: boolean;
+  loading?: boolean;
 };
 
-export function RuleHistoryView({ customer, page, version, entries, hasNextPage, needsLogin }: Props) {
+export function RuleHistoryView({ customer, page, version, entries, hasNextPage, needsLogin, loading }: Props) {
   const { language } = useSiteLanguage();
   const t = (en: string, zh: string) => language === "zh" ? zh : en;
   const home = customer ? "/script-lab" : "/ai-tools/script-lab";
@@ -51,7 +52,7 @@ export function RuleHistoryView({ customer, page, version, entries, hasNextPage,
     <Link className={styles.secondary} href={`${home}/rule-library`}><ArrowLeft size={16} aria-hidden="true" />{t("Rule library management", "规则库管理")}</Link>
     <h1>{t("Change history", "修改历史")}</h1>
     {version && <Badge variant="secondary">{t("Current rule library version", "当前规则库版本")} {version}</Badge>}
-    {needsLogin ? <Card className={styles.historyItem}>
+    {loading ? <p role="status">{t("Loading change history…", "正在读取修改历史…")}</p> : needsLogin ? <Card className={styles.historyItem}>
       <p className={styles.historyMeta}>{t("Sign in using the top bar to view your changes.", "请在顶栏登录后查看当前账号的修改记录。")}</p>
     </Card> : entries === null ? <p role="alert">{t("History is temporarily unavailable.", "修改历史暂时无法读取。")}</p> : <>
       <p className={styles.historyMeta}>{customer ? t("Changes made by your account", "当前账号的修改记录") : t("Biceek rule changes", "Biceek 规则修改记录")}</p>

@@ -23,7 +23,7 @@ type Props = { customer: boolean; t: (text: LocalizedText) => string };
 export function ScriptCandidates({ customer, canReview, t }: Props & { canReview: boolean }) {
   const path = scriptLabSectionPath("candidates", customer);
   const params = useSearchParams();
-  const jobs = useVideoJobs(customer);
+  const jobs = useVideoJobs(customer, true, undefined, undefined, true);
   const batches = jobs.filter(job => job.mode === "script" && job.status === "completed")
     .sort((a, b) => Date.parse(b.finished_at ?? b.submitted_at) - Date.parse(a.finished_at ?? a.submitted_at));
   const specifiedBatch = params.get("batch");

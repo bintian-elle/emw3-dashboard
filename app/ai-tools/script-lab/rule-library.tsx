@@ -22,7 +22,7 @@ export function RuleLibrary({ customer, canManage, sourceUrl, t }: { customer: b
   const [loginPrompt, setLoginPrompt] = useState(0);
   const [importOpen, setImportOpen] = useState(false);
   const [clipboardError, setClipboardError] = useState("");
-  const { dimensions: allDimensions, rules, applyRuleChange, loadError, reload } = useScriptLabRules(endpoint);
+  const { dimensions: allDimensions, rules, applyRuleChange, loadError, reload } = useScriptLabRules(endpoint, { cacheScope: "workspace" });
   const [layer, setLayer] = useState<RuleLayer>("strategy");
   const [dimension, setDimension] = useState<RuleDimension | "">("");
   const [search, setSearch] = useState("");

@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { isLocalScriptLabHost } from "@/lib/script-lab-host";
 import { isGeneratedPersona, isStructuredPersona, personaUpload } from "@/lib/script-lab-persona";
-import { savePersonaExample } from "@/lib/script-lab-persona-store";
+import { loadPersonaExamples, savePersonaExample } from "@/lib/script-lab-persona-store";
 import { getVideoActor } from "@/lib/script-lab-video-actor";
 
 export function personaHandlers(visibility: "public" | "internal") {
@@ -18,6 +19,22 @@ export function personaHandlers(visibility: "public" | "internal") {
     const host = request.headers.get("host") ?? "";
     if (request.headers.get("origin") !== `${isLocalScriptLabHost(host) ? "http" : "https"}://${host}`) return null;
     return getVideoActor(visibility, host);
+  }
+
+  async function GET(request: NextRequest) {
+    try {
+      if (visibility === "internal" && !await getVideoActor(visibility, request.headers.get("host") ?? "")) {
+        return reply({ error: "forbidden" }, 403);
+      }
+      const examples = await loadPersonaExamples(visibility);
+      const tag = `"persona-${createHash("sha256").update(JSON.stringify(examples.map(({ id, revision }) => [id, revision]))).digest("hex")}"`;
+      const cacheHeaders = { "Cache-Control": "private, no-cache", ETag: tag };
+      return request.headers.get("if-none-match") === tag
+        ? new NextResponse(null, { status: 304, headers: cacheHeaders })
+        : NextResponse.json({ examples }, { headers: cacheHeaders });
+    } catch {
+      return reply({ error: "unavailable" }, 503);
+    }
   }
 
   async function PATCH(request: NextRequest) {
@@ -129,5 +146,5 @@ export function personaHandlers(visibility: "public" | "internal") {
     }
   }
 
-  return { PATCH, POST };
+  return { GET, PATCH, POST };
 }

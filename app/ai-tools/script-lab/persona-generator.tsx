@@ -113,12 +113,11 @@ const messages: Record<string, LocalizedText> = {
   save_unavailable: ["Could not save this persona. Try again.", "暂时无法保存人设，请重试。"],
 };
 
-export function PersonaGenerator({ t, language, selectionScope, examples, customer, canManage }: {
+export function PersonaGenerator({ t, language, selectionScope, customer, canManage }: {
   customer: boolean; canManage: boolean;
   t: Translate;
   language: SiteLanguage;
   selectionScope: string;
-  examples?: PersonaRecord[];
 }) {
   const [loginPrompt, setLoginPrompt] = useState(0);
   const personaEndpoint = customer ? "/script-lab/persona" : "/ai-tools/script-lab/persona";
@@ -137,11 +136,7 @@ export function PersonaGenerator({ t, language, selectionScope, examples, custom
   const teamSnapshot = useGeneratorStorage(teamStorageKey);
   const local = useMemo(() => readPersonas(snapshot), [snapshot]);
   const cachedTeam = useMemo(() => readPersonas(teamSnapshot), [teamSnapshot]);
-  const [savedTeam, setSavedTeam] = useState<Record<string, { previous: string; record: PersonaRecord }>>({});
-  const team = useMemo(() => (examples ?? cachedTeam).map(row => {
-    const saved = savedTeam[row.id];
-    return saved && row.revision === saved.previous ? saved.record : row;
-  }), [examples, cachedTeam, savedTeam]);
+  const team = cachedTeam;
   const records = [...team, ...local.filter(({ id }) => !id.startsWith("example-") && !team.some(row => row.id === id))];
   const [selectedId, setSelectedId] = useState<string>();
   const selected = records.find(item => item.id === selectedId) ?? records[0];
@@ -156,8 +151,25 @@ export function PersonaGenerator({ t, language, selectionScope, examples, custom
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "manual">("idle");
 
   useEffect(() => {
-    if (examples) writeGeneratorStorage(teamStorageKey, JSON.stringify(team));
-  }, [examples, team, teamStorageKey]);
+    const controller = new AbortController();
+    const initial = readGeneratorStorage(teamStorageKey);
+    const etagKey = `${teamStorageKey}:etag`;
+    const etag = initial ? readGeneratorStorage(etagKey) : null;
+    const timer = setTimeout(() => {
+      void fetch(personaEndpoint, {
+        signal: controller.signal, cache: "no-store",
+        headers: etag ? { "If-None-Match": etag } : undefined,
+      }).then(async response => {
+        if (!response.ok) return;
+        const { examples } = await response.json();
+        if (!controller.signal.aborted && readGeneratorStorage(teamStorageKey) === initial && Array.isArray(examples)) {
+          writeGeneratorStorage(teamStorageKey, JSON.stringify(examples));
+          writeGeneratorStorage(etagKey, response.headers.get("ETag") ?? "");
+        }
+      }).catch(() => undefined);
+    }, initial ? 200 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [personaEndpoint, teamStorageKey]);
 
   useEffect(() => {
     const urls = previews.current;
@@ -279,8 +291,7 @@ export function PersonaGenerator({ t, language, selectionScope, examples, custom
         });
         const body = await response.json();
         if (!response.ok || !body.record) throw new Error(body.error || "save_unavailable");
-        const previous = examples?.find(row => row.id === selected.id)?.revision ?? selected.revision;
-        setSavedTeam(current => ({ ...current, [selected.id]: { previous, record: body.record } }));
+        writeGeneratorStorage(`${teamStorageKey}:etag`, "");
         writeGeneratorStorage(teamStorageKey, JSON.stringify(team.map(row => row.id === selected.id ? body.record : row)));
       } else {
         storeProfile({ id: selected.id, profile });

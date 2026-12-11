@@ -61,7 +61,8 @@ function useExamples(customer: boolean, attempt = 0, sync = true, watchAnalysis 
         )) timer = setTimeout(refresh, 5000);
       }
     }
-    void refresh();
+    if (!attempt && readGeneratorStorage(key)) timer = setTimeout(refresh, 200);
+    else void refresh();
     return () => { controller.abort(); clearTimeout(timer); };
   }, [attempt, key, sync, url, watchAnalysis]);
   return { examples, failed, key };

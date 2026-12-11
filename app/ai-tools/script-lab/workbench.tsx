@@ -8,7 +8,6 @@ import { Dialog } from "radix-ui";
 import { useSiteLanguage } from "@/components/application/dashboard/site-language-provider";
 import { Card } from "@/components/ui/card";
 import type { LocalizedText, ScriptLabProject } from "@/lib/script-lab-project";
-import type { PersonaRecord } from "@/lib/script-lab-persona";
 import { scriptLabSectionFromSlug, scriptLabSectionPath, type ScriptLabSection } from "@/lib/script-lab-navigation";
 import { ExcellentExamples } from "./excellent-examples";
 import { PersonaGenerator } from "./persona-generator";
@@ -77,7 +76,7 @@ export function ScriptLabShell({ publicView, children }: { publicView: boolean; 
   );
 }
 
-export default function ScriptLabWorkbench({ project, publicView, canManageRules, section, ruleSourceUrl, selectionScope = "guest", projectLoading = false, personaExamples }: {
+export default function ScriptLabWorkbench({ project, publicView, canManageRules, section, ruleSourceUrl, selectionScope = "guest", projectLoading = false }: {
   project?: ScriptLabProject;
   publicView: boolean;
   canManageRules: boolean;
@@ -85,7 +84,6 @@ export default function ScriptLabWorkbench({ project, publicView, canManageRules
   ruleSourceUrl?: string;
   selectionScope?: string;
   projectLoading?: boolean;
-  personaExamples?: PersonaRecord[];
 }) {
   const { brand, product } = project ?? { brand: "Biceek", product: "Findhoo 200" };
   const { language } = useSiteLanguage();
@@ -97,16 +95,16 @@ export default function ScriptLabWorkbench({ project, publicView, canManageRules
       <div><h1>{title}</h1><p>{brand} / {product}</p></div>
     </header>
 
-    {section === "candidates" && <ScriptCandidates customer={publicView} canReview={canManageRules} t={t} />}
+    {!projectLoading && section === "candidates" && <ScriptCandidates customer={publicView} canReview={canManageRules} t={t} />}
 
     {section === "generator" && <ScriptGenerator customer={publicView} canManage={canManageRules} pending={projectLoading} selectionScope={selectionScope} t={t} />}
 
-    {section === "examples" && <ExcellentExamples customer={publicView} canManage={canManageRules} t={t} />}
-    {section === "persona" && <PersonaGenerator customer={publicView} canManage={canManageRules} t={t} language={language} selectionScope={selectionScope} examples={personaExamples} />}
-    {section === "rules" && <RuleLibrary customer={publicView} canManage={canManageRules} sourceUrl={ruleSourceUrl} t={t} />}
+    {!projectLoading && section === "examples" && <ExcellentExamples customer={publicView} canManage={canManageRules} t={t} />}
+    {!projectLoading && section === "persona" && <PersonaGenerator customer={publicView} canManage={canManageRules} t={t} language={language} selectionScope={selectionScope} />}
+    {!projectLoading && section === "rules" && <RuleLibrary customer={publicView} canManage={canManageRules} sourceUrl={ruleSourceUrl} t={t} />}
 
-    {section === "trends" && <TrendReferences customer={publicView} canManage={canManageRules} t={t} />}
+    {!projectLoading && section === "trends" && <TrendReferences customer={publicView} canManage={canManageRules} t={t} />}
 
-    {section === "results" && <Card className={styles.panel}><h2>{t(["No test results yet", "暂无测试结果"])}</h2><p className={styles.muted}>{t(["Published videos and their test results will appear here.", "这里将展示已发布的视频及其测试结果。"])}</p></Card>}
+    {!projectLoading && section === "results" && <Card className={styles.panel}><h2>{t(["No test results yet", "暂无测试结果"])}</h2><p className={styles.muted}>{t(["Published videos and their test results will appear here.", "这里将展示已发布的视频及其测试结果。"])}</p></Card>}
   </>;
 }
