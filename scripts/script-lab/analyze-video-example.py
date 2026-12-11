@@ -363,7 +363,7 @@ def process(job):
     detail = {}
     error = "video_unavailable"
     with ThreadPoolExecutor(max_workers=2) as tasks, tempfile.TemporaryDirectory(prefix="script-lab-example-") as temp:
-        metrics = tasks.submit(google_performance, video_id) if platform == "youtube" and WORKSPACE_DATABASE == "emw3_script_lab_internal" else None
+        metrics = tasks.submit(google_performance, video_id) if platform == "youtube" else None
         metadata = tasks.submit(fetch_metadata, video_id) if platform == "youtube" else None
         folder = Path(temp)
         title = None
@@ -373,7 +373,7 @@ def process(job):
                 trend = cached_trend(source)
             except (OSError, ValueError, subprocess.SubprocessError):
                 trend = {}
-            if platform == "instagram" and WORKSPACE_DATABASE == "emw3_script_lab_internal":
+            if platform == "instagram":
                 trend = {**trend, **instagram_owned_video(source)}
             url = verified_media_url(trend)
             if url:
@@ -395,10 +395,7 @@ def process(job):
                 error = None
             else:
                 if platform == "youtube":
-                    if WORKSPACE_DATABASE == "emw3_script_lab":
-                        media = public_post_media(source, folder)
-                    else:
-                        media = saved_media(video_id)
+                    media = saved_media(video_id)
                     if not media and youtube_requires_login(video_id):
                         return completed_detail(detail, metadata, metrics, "youtube_login_required")
                     duration, frames = sample_file(media, folder) if media else browser_frames(video_id, folder)
@@ -420,7 +417,7 @@ def process(job):
                         title = json.loads(info.read_text()).get("title")
                 image = contact_sheet(frames, folder)
                 error = "analysis_failed"
-                detail["analysis"] = analyze(image, duration, biceek_rules(), transcript(video_id) if platform == "youtube" and WORKSPACE_DATABASE == "emw3_script_lab_internal" else "", folder)
+                detail["analysis"] = analyze(image, duration, biceek_rules(), transcript(video_id) if platform == "youtube" else "", folder)
                 error = None
         except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
             print(f"{video_id}: {error} ({type(exc).__name__})", flush=True)
