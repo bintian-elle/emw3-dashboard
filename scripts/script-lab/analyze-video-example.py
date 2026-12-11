@@ -10,6 +10,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.parse
 import urllib.request
 
@@ -245,25 +246,59 @@ def saved_media(video_id):
     return media if media.is_file() else None
 
 
-def sample_file(media, folder):
-    probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(media)], capture_output=True, text=True, timeout=12)
+def sample_file(media, folder, *, adaptive=False):
+    probe = subprocess.run([FFMPEG, "-hide_banner", "-i", str(media)], capture_output=True, text=True,
+                           timeout=90 if adaptive else 12)
     match = re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", probe.stderr)
     if not match:
         raise ValueError("Missing video duration")
     hours, minutes, seconds = map(float, match.groups())
     duration = hours * 3600 + minutes * 60 + seconds
-    if not 0 < duration <= 600:
+    if duration <= 0 or (not adaptive and duration > 600):
         raise ValueError("Unsupported video duration")
     times = sorted({round(t * 3) for t in (0, .35, .75, 1.35, 2, 3, .15 * duration, .3 * duration,
         .45 * duration, .6 * duration, .75 * duration, .9 * duration, duration - .3) if 0 <= t < duration and round(t * 3) / 3 < duration})
     selection = "+".join(f"eq(n,{frame})" for frame in times)
-    subprocess.run([FFMPEG, "-hide_banner", "-v", "error", "-threads", "1", "-i", str(media), "-map", "0:v:0",
-        "-vf", f"fps=3,select='{selection}',scale=270:230:force_original_aspect_ratio=decrease", "-fps_mode", "vfr",
-        "-threads", "1", str(folder / "frame-%02d.jpg")], check=True, timeout=65, capture_output=True)
-    files = sorted(folder.glob("frame-*.jpg"))
-    if len(files) != len(times):
-        raise ValueError("Missing sampled frames")
-    return duration, [(index / 3, path) for index, path in zip(times, files)]
+    scale = "scale=270:230:force_original_aspect_ratio=decrease"
+    command = [FFMPEG, "-hide_banner", "-v", "error", "-threads", "1"]
+    if not adaptive or duration <= 45:
+        try:
+            subprocess.run(command + ["-i", str(media), "-map", "0:v:0",
+                "-vf", f"fps=3,select='{selection}',{scale}", "-fps_mode", "vfr",
+                "-threads", "1", str(folder / "frame-%02d.jpg")],
+                check=True, timeout=min(150, 65 + duration * 2) if adaptive else 65, capture_output=True)
+            files = sorted(folder.glob("frame-*.jpg"))
+            if len(files) == len(times):
+                return duration, [(index / 3, path) for index, path in zip(times, files)]
+            if not adaptive:
+                raise ValueError("Missing sampled frames")
+        except subprocess.SubprocessError:
+            if not adaptive:
+                raise
+    return duration, seek_sample_frames(media, folder, duration, times, command, scale)
+
+
+def seek_sample_frames(media, folder, duration, times, command, scale):
+    deadline = time.monotonic() + 240
+    key_times = (0.0, duration * 0.5, duration * 0.88)
+    order = dict.fromkeys([*key_times, *(frame / 3 for frame in times)])
+    frames = {}
+    for index, target in enumerate(order):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        path = folder / f"seek-{index:02d}.jpg"
+        try:
+            subprocess.run(command + ["-ss", f"{target:.3f}", "-i", str(media), "-map", "0:v:0",
+                "-frames:v", "1", "-vf", scale, "-threads", "1", str(path)],
+                check=True, timeout=min(45, remaining), capture_output=True)
+            if path.is_file() and path.stat().st_size:
+                frames[target] = path
+        except subprocess.SubprocessError:
+            continue
+    if not all(target in frames for target in key_times):
+        raise ValueError("Missing opening, middle or ending video frames")
+    return sorted(frames.items())
 
 
 def browser_frames(video_id, folder):

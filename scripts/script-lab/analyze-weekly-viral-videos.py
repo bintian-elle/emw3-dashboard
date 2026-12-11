@@ -70,7 +70,7 @@ def sample_public_media(source, folder):
         media = WORKER["trend_media"](safe_media, folder)
     except (OSError, ValueError, KeyError, TypeError):
         media = WORKER["public_post_media"](source, folder)
-    return WORKER["sample_file"](media, folder)
+    return WORKER["sample_file"](media, folder, adaptive=True)
 
 
 def process(item):
