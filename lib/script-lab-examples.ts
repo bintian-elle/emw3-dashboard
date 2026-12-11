@@ -15,7 +15,13 @@ export function listExamples(visibility: "public" | "internal", localTimeout?: n
      JOIN script_lab.projects p ON p.slug=e.project_slug
      LEFT JOIN script_lab.video_examples v ON v.project_slug=e.project_slug
        AND e.batch_id='example:' || $1 AND v.video_id=e.script_id
-     WHERE e.decision='approved' ${visibility === "public" ? "AND p.is_published" : ""} ORDER BY e.reviewed_at DESC`,
+     WHERE e.decision='approved' ${visibility === "public" ? "AND p.is_published" : ""}
+       AND (substr(e.batch_id,9) !~* '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+         OR EXISTS (SELECT 1 FROM script_lab.video_jobs j
+           CROSS JOIN LATERAL jsonb_array_elements(coalesce(j.result->'scripts','[]'::jsonb)) script
+           WHERE j.project_slug=e.project_slug AND j.batch_id::text=substr(e.batch_id,9)
+             AND j.mode='script' AND j.status='completed' AND script->>'id'=e.script_id))
+     ORDER BY e.reviewed_at DESC`,
     [googleVideoExampleBatch], localTimeout,
   );
 }

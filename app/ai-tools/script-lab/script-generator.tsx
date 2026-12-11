@@ -102,7 +102,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const dimensions = library.dimensions;
   const countReady = library.rules !== null && !pending;
   const [selected, setSelected] = useGeneratorSelection(selectionScope, new Set(
-    index.filter(rule => rule.default_selected && ruleCanBeSelected(rule)).map(rule => rule.id),
+    index.filter(rule => ruleCanBeSelected(rule) && (rule.dimension === "MKT" ? rule.code === "EN" : rule.default_selected)).map(rule => rule.id),
   ));
   const groups = dimensions.map(dimension => ({
     ...dimension,

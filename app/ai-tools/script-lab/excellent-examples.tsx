@@ -33,9 +33,17 @@ type IntakeTurn = { id: string; request: string; reply?: string; cases?: Example
 type Recommendation = Pick<Example, "batch_id" | "script_id" | "title"> & { id: string; reason: string };
 const endpoint = (customer: boolean) => customer ? "/script-lab/reviews" : "/ai-tools/script-lab/reviews";
 
+const examplesKey = (customer: boolean) => `script-lab:excellent-examples:${customer ? "v1" : "v2"}:${endpoint(customer)}`;
+
+export function removeCachedExamples(customer: boolean, batch: string, ids: string[]) {
+  const key = examplesKey(customer);
+  const entries = parseStored<Example[]>(readGeneratorStorage(key));
+  if (entries) writeGeneratorStorage(key, JSON.stringify(entries.filter(example => example.batch_id !== batch || !ids.includes(example.script_id))));
+}
+
 function useExamples(customer: boolean, attempt = 0, sync = true, watchAnalysis = false) {
   const url = endpoint(customer);
-  const key = `script-lab:excellent-examples:${customer ? "v1" : "v2"}:${url}`;
+  const key = examplesKey(customer);
   const snapshot = useGeneratorStorage(key);
   const examples = useMemo(() => parseStored<Example[]>(snapshot), [snapshot]);
   const [failed, setFailed] = useState(false);

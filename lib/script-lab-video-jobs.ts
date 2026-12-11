@@ -29,6 +29,8 @@ export type VideoJob = {
   storyboard_script_ids: string[];
 };
 
+export type CandidateDeletion = { removed: string[]; remaining: number; first_script_id: string | null };
+
 export type VideoHistoryEntry = Pick<VideoJob, "id" | "batch_id" | "status" | "submitted_at" | "generated_count" | "first_script_id">;
 
 export type GeneratedScript = SampleScript & { revision: string; rationale: SampleStoryboard["logic"]; compliance?: ComplianceReport; compliance_failed?: boolean };
@@ -43,6 +45,6 @@ export type GeneratedStoryboard = {
   compliance_failed?: boolean;
   compliance_in_script?: boolean;
 };
-export type VideoBatch = VideoJob & { scripts: GeneratedScript[]; storyboards: GeneratedStoryboard[] };
+export type VideoBatch = VideoJob & { can_delete?: boolean; scripts: GeneratedScript[]; storyboards: GeneratedStoryboard[] };
 
 export const videoIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;

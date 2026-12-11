@@ -1,7 +1,7 @@
 import "server-only";
 
 import { queryScriptLabFor } from "./script-lab-store";
-import type { VideoBatch, VideoHistoryEntry, VideoJob, VideoMode } from "./script-lab-video-jobs";
+import type { CandidateDeletion, VideoBatch, VideoHistoryEntry, VideoJob, VideoMode } from "./script-lab-video-jobs";
 
 type Visibility = "public" | "internal";
 type RequestPayload = { project_id: string; run_id: string; batch_id: string; mode: VideoMode; output_count: number };
@@ -84,9 +84,17 @@ export async function cancelVideoJob(jobId: string, email: string, visibility: V
   return job;
 }
 
-export async function loadVideoBatch(batchId: string, visibility: Visibility) {
+export async function deleteVideoCandidates(batchId: string, ids: string[], email: string, visibility: Visibility) {
+  const [result] = await queryScriptLabFor<CandidateDeletion>(visibility,
+    "SELECT removed, remaining, first_script_id FROM script_lab.delete_video_candidates($1::uuid,$2::jsonb,$3,$4::boolean)",
+    [batchId, JSON.stringify(ids), email, String(visibility === "public")], 18000,
+  );
+  return result;
+}
+
+export async function loadVideoBatch(batchId: string, visibility: Visibility, actorEmail = "") {
   const [batch] = await queryScriptLabFor<VideoBatch>(visibility,
-    `SELECT ${columns}, ${position}, j.result->'scripts' AS scripts, CASE WHEN j.mode='script' THEN coalesce((
+    `SELECT ${columns}, ${position}, (lower(j.requested_by)=lower($2)) AS can_delete, j.result->'scripts' AS scripts, CASE WHEN j.mode='script' THEN coalesce((
         SELECT jsonb_agg(selected.board) FROM (
           SELECT DISTINCT ON (entry.script_id) entry.board FROM (${scriptStoryboardEntries}) entry
           WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(j.result->'scripts','[]'::jsonb)) script
@@ -96,7 +104,7 @@ export async function loadVideoBatch(batchId: string, visibility: Visibility) {
       ),'[]'::jsonb) ELSE j.result->'storyboards' END AS storyboards
       FROM script_lab.video_jobs j JOIN script_lab.projects p ON p.slug=j.project_slug
       WHERE p.slug='biceek' ${visible(visibility)} AND j.batch_id=$1::uuid AND j.status='completed'`,
-    [batchId],
+    [batchId, actorEmail],
   );
   return batch;
 }

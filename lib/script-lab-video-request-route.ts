@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLocalScriptLabHost } from "./script-lab-host";
 import { getVideoActor } from "./script-lab-video-actor";
-import { cancelVideoJob, enqueueVideoJob, listVideoHistory, listVideoJobs, loadVideoBatch, loadVideoJob } from "./script-lab-video-job-store";
+import { cancelVideoJob, deleteVideoCandidates, enqueueVideoJob, listVideoHistory, listVideoJobs, loadVideoBatch, loadVideoJob } from "./script-lab-video-job-store";
 import { videoIdPattern } from "./script-lab-video-jobs";
 import { prepareScriptLabVideoRequest } from "./script-lab-video-request";
 import { prepareInternalVideoPlan } from "./script-lab-internal-plan";
@@ -17,7 +17,7 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
     return reply({ error: "forbidden" }, 403);
   }
 
-  let input: { action?: unknown; job_id?: unknown; selected_rule_ids?: unknown; trend_id?: unknown; plan?: unknown; request_id?: unknown; provider?: unknown } | null;
+  let input: { action?: unknown; job_id?: unknown; batch_id?: unknown; script_ids?: unknown; selected_rule_ids?: unknown; trend_id?: unknown; plan?: unknown; request_id?: unknown; provider?: unknown } | null;
   try {
     if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return reply({ error: "invalid_request" }, 415);
     const text = await request.text();
@@ -30,6 +30,16 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
   try {
     const actor = await getVideoActor(visibility, host);
     if (!actor) return reply({ error: "forbidden" }, 403);
+    if (input?.action === "delete_candidates") {
+      const { batch_id: batch, script_ids: ids } = input;
+      if (typeof batch !== "string" || !videoIdPattern.test(batch) || !Array.isArray(ids) ||
+          ids.length === 0 || ids.length > 1000 ||
+          !ids.every(id => typeof id === "string" && id.length > 0 && id.length <= 250)) {
+        return reply({ error: "invalid_request" }, 400);
+      }
+      const result = await deleteVideoCandidates(batch, [...new Set(ids)], actor.email, visibility);
+      return result ? reply(result) : reply({ error: "unavailable" }, 404);
+    }
     if (input?.action === "cancel") {
       if (typeof input.job_id !== "string" || !videoIdPattern.test(input.job_id)) return reply({ error: "invalid_request" }, 400);
       const current = await loadVideoJob(input.job_id, visibility);
@@ -91,7 +101,7 @@ export async function readVideoRequest(request: NextRequest, visibility: "public
     const id = batchId ?? jobId;
     if (id !== null) {
       if (!videoIdPattern.test(id)) return reply({ error: "invalid_request" }, 400);
-      const result = batchId ? await loadVideoBatch(id, visibility) : await loadVideoJob(id, visibility);
+      const result = batchId ? await loadVideoBatch(id, visibility, controls ? actor?.email : undefined) : await loadVideoJob(id, visibility);
       return result ? reply(result) : reply({ error: "unavailable" }, 404);
     }
     return reply({ jobs: await listVideoJobs(visibility, controls ? actor?.email : undefined) });

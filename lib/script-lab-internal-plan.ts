@@ -1,3 +1,4 @@
+import { directVideoPlanEdit } from "./script-lab-plan-edits";
 import "server-only";
 
 import { spawn } from "node:child_process";
@@ -41,7 +42,7 @@ export async function listInternalVideoReferences(visibility: ScriptLabVisibilit
   };
 }
 
-async function loadReferences(plan: Pick<VideoPlan, "exampleIds" | "trendIds">, visibility: ScriptLabVisibility) {
+async function loadReferences(plan: Pick<VideoPlan, "exampleIds" | "trendIds">, visibility: ScriptLabVisibility, strict = true) {
   const keys = new Set(plan.exampleIds.map(sharedExampleReferenceId)
     .filter(key => key.startsWith(examplePrefix)).map(key => key.slice(examplePrefix.length)));
   const [examples, feed] = await Promise.all([
@@ -53,7 +54,7 @@ async function loadReferences(plan: Pick<VideoPlan, "exampleIds" | "trendIds">, 
     hook: item.hook ?? (item.weekly ? [item.title, item.title] : undefined),
     takeaway: item.takeaway ?? (item.weekly ? [item.weekly.analysis, item.weekly.analysis] : undefined), search_analysis: item.searchAnalysis,
   }));
-  return examples.length === plan.exampleIds.length && trends.length === plan.trendIds.length ? { examples, trends } : null;
+  return !strict || (examples.length === plan.exampleIds.length && trends.length === plan.trendIds.length) ? { examples, trends } : null;
 }
 
 export async function prepareInternalVideoPlan(plan: VideoPlan, runId: string, visibility: ScriptLabVisibility = "internal") {
@@ -124,10 +125,12 @@ export async function prepareInternalVideoPlan(plan: VideoPlan, runId: string, v
 
 function invokePlanner(input: unknown, signal: AbortSignal) {
   return new Promise<unknown>((accept, reject) => {
-    const worker = spawn("python3", [resolve("scripts/script-lab/ai-video.py"), "--plan"], {
-      stdio: ["pipe", "pipe", "ignore"], signal, timeout: 100_000,
+    const worker = spawn("python3", [process.env.SCRIPT_LAB_PLANNER_ENTRY || resolve("scripts/script-lab/ai-video.py"), "--plan"], {
+      stdio: ["pipe", "pipe", "pipe"], signal, timeout: 100_000,
     });
     let output = "";
+    let diagnostic = "";
+    worker.stderr.setEncoding("utf8").on("data", (chunk: string) => { diagnostic = (diagnostic + chunk).slice(-512); });
     worker.stdout.setEncoding("utf8").on("data", (chunk: string) => {
       output += chunk;
       if (output.length > 64_000) worker.kill();
@@ -135,40 +138,55 @@ function invokePlanner(input: unknown, signal: AbortSignal) {
     worker.on("error", reject);
     worker.stdin.on("error", reject);
     worker.on("close", code => {
-      if (code !== 0) return reject(new Error("planner_unavailable"));
+      if (code !== 0) return reject(new Error(diagnostic.includes("planner_timeout") ? "planner_timeout" : "planner_unavailable"));
       try { accept(JSON.parse(output)); } catch (error) { reject(error); }
     });
     worker.stdin.end(JSON.stringify(input));
   });
 }
 
-async function prepareInternalVideoSuggestion(input: VideoPlan & { messages: VideoChatMessage[] }, visibility: ScriptLabVisibility) {
-  const [library, project, references, persona] = await Promise.all([
-    listScriptLabLibrary(visibility), loadScriptLabProject(visibility), loadReferences(input, visibility),
+async function prepareInternalVideoSuggestion(input: VideoPlan & { messages: VideoChatMessage[] }, visibility: ScriptLabVisibility,
+  allowed: Awaited<ReturnType<typeof listScriptLabLibrary>>["rules"],
+) {
+  const [project, references, persona] = await Promise.all([
+    loadScriptLabProject(visibility), loadReferences(input, visibility, false),
     input.personaId ? loadScriptPersona(input.personaId, visibility) : undefined,
   ]);
   if (!references) throw new Error("reference_unavailable");
   if (!project) throw new Error("project_unavailable");
   if (input.personaId && !persona) throw new Error("persona_unavailable");
-  const dimensions = new Map(library.dimensions.map(row => [row.code, row]));
-  const allowed = library.rules.filter(rule => dimensions.get(rule.dimension)?.layer !== "constraints" && ruleCanBeSelected(rule));
+  const allowedIds = new Set(allowed.map(rule => rule.id));
   return {
     project: { brand: project.brand, product: project.product, instructions: project.workspace.videoBrief },
     ...(persona ? { persona } : {}),
     rules: allowed.map(({ id, code, dimension, label, label_en, notes }) => ({ id, code, dimension, label, label_en, notes })),
-    messages: input.messages, draft: input.directions, selected: input.ruleIds,
+    messages: input.messages, draft: input.directions.map(direction => ({
+      ...direction, ruleIds: direction.ruleIds.filter(id => allowedIds.has(id)),
+    })), selected: input.ruleIds.filter(id => allowedIds.has(id)),
     references,
   };
 }
 
 export async function suggestInternalVideoPlan(input: VideoPlan & { messages: VideoChatMessage[] }, signal: AbortSignal, visibility: ScriptLabVisibility = "internal") {
-  const context = await prepareInternalVideoSuggestion(input, visibility);
+  const library = await listScriptLabLibrary(visibility);
+  const dimensions = new Map(library.dimensions.map(row => [row.code, row]));
+  const allowed = library.rules.filter(rule => dimensions.get(rule.dimension)?.layer !== "constraints" && ruleCanBeSelected(rule));
+  const latest = input.messages.at(-1);
+  if (latest && !latest.attachments?.length) {
+    const previous = input.messages.at(-2);
+    const direct = directVideoPlanEdit(latest.text, input, allowed, previous?.role === "assistant" ? previous.text : undefined);
+    if (direct) return direct;
+  }
+  const context = await prepareInternalVideoSuggestion(input, visibility, allowed);
   const raw = await invokePlanner(context, signal);
   if (!raw || typeof raw !== "object") throw new Error("invalid_ai_plan");
-  const result = raw as { reply?: unknown; ruleIds?: unknown; directions?: unknown };
+  const result = raw as { kind?: unknown; reply?: unknown; ruleIds?: unknown; directions?: unknown };
+  if (typeof result.reply !== "string" || !result.reply.trim() || result.reply.length > 3500) throw new Error("invalid_ai_plan");
+  if (result.kind === "question") return { kind: "question" as const, reply: result.reply };
   const plan = parsePlan({ ...result, exampleIds: input.exampleIds, trendIds: input.trendIds, personaId: input.personaId });
   const ids = new Set(context.rules.map(rule => rule.id));
-  if (!plan || [...plan.ruleIds, ...plan.directions.flatMap(direction => direction.ruleIds)].some(id => !ids.has(id)) ||
-      typeof result.reply !== "string" || !result.reply.trim() || result.reply.length > 3500) throw new Error("invalid_ai_plan");
-  return { reply: result.reply, plan };
+  if (result.kind !== "plan" || !plan || [...plan.ruleIds, ...plan.directions.flatMap(direction => direction.ruleIds)].some(id => !ids.has(id))) {
+    throw new Error("invalid_ai_plan");
+  }
+  return { kind: "plan" as const, reply: result.reply, plan };
 }

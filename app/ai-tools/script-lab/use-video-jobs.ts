@@ -1,16 +1,44 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
-import type { VideoBatch, VideoHistoryEntry, VideoJob } from "@/lib/script-lab-video-jobs";
+import { readGeneratorStorage, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
+import type { CandidateDeletion, VideoBatch, VideoHistoryEntry, VideoJob } from "@/lib/script-lab-video-jobs";
 
 export function videoEndpoint(customer: boolean) {
   return customer ? "/script-lab/prepare" : "/ai-tools/script-lab/prepare";
 }
 
+const videoJobsKey = (customer: boolean) => `script-lab:video-jobs:${customer ? "v1" : "v2"}:${videoEndpoint(customer)}`;
+const videoBatchKey = (customer: boolean, batchId: string | null) =>
+  `script-lab:video-batch:${customer ? "v1" : "v2"}:${videoEndpoint(customer)}:${batchId ?? ""}`;
+
+export function updateCandidateCache(customer: boolean, batchId: string, scope: string, deletion: CandidateDeletion, ids: string[]) {
+  const shared = videoJobsKey(customer);
+  for (const key of [shared, `${shared}:controls:${scope}`]) {
+    const jobs = parseStored<VideoJob[]>(readGeneratorStorage(key));
+    if (jobs) writeGeneratorStorage(key, JSON.stringify(jobs.flatMap(job => job.batch_id !== batchId ? [job]
+      : deletion.remaining ? [{ ...job, generated_count: deletion.remaining, first_script_id: deletion.first_script_id }] : [])));
+  }
+  const base = videoBatchKey(customer, batchId);
+  const removed = new Set(ids);
+  for (const key of [base, `${base}:controls:${scope}`]) {
+    const saved = parseStored<VideoBatch>(readGeneratorStorage(key));
+    if (!deletion.remaining) writeGeneratorStorage(key, "");
+    else if (saved) writeGeneratorStorage(key, JSON.stringify({
+      ...saved, generated_count: deletion.remaining, first_script_id: deletion.first_script_id,
+      scripts: saved.scripts.filter(script => !removed.has(script.id)),
+      storyboards: saved.storyboards?.filter(board => !removed.has(board.script_id)),
+    }));
+  }
+  const historyKey = `script-lab:video-history:v1:${videoEndpoint(customer)}:${scope}`;
+  const history = parseStored<VideoHistoryEntry[]>(readGeneratorStorage(historyKey));
+  if (history) writeGeneratorStorage(historyKey, JSON.stringify(history.flatMap(entry => entry.batch_id !== batchId ? [entry]
+    : deletion.remaining ? [{ ...entry, generated_count: deletion.remaining, first_script_id: deletion.first_script_id }] : [])));
+}
+
 export function useVideoJobs(customer: boolean, active = true, controlScope?: string, trackedJobId?: string, background = false) {
   const endpoint = videoEndpoint(customer);
-  const sharedKey = `script-lab:video-jobs:${customer ? "v1" : "v2"}:${endpoint}`;
+  const sharedKey = videoJobsKey(customer);
   const key = controlScope ? `${sharedKey}:controls:${controlScope}` : sharedKey;
   const shared = useGeneratorStorage(sharedKey);
   const snapshot = useGeneratorStorage(key);
@@ -69,15 +97,17 @@ export function parseStored<T>(raw: string | null): T | undefined {
   try { return raw ? JSON.parse(raw) as T : undefined; } catch { return undefined; }
 }
 
-export function useVideoBatch(customer: boolean, batchId: string | null) {
+export function useVideoBatch(customer: boolean, batchId: string | null, scope?: string) {
   const endpoint = videoEndpoint(customer);
-  const key = `script-lab:video-batch:${customer ? "v1" : "v2"}:${endpoint}:${batchId ?? ""}`;
-  const loaded = parseStored<VideoBatch>(useGeneratorStorage(key));
+  const sharedKey = videoBatchKey(customer, batchId);
+  const key = scope ? `${sharedKey}:controls:${scope}` : sharedKey;
+  const shared = useGeneratorStorage(sharedKey);
+  const loaded = parseStored<VideoBatch>(useGeneratorStorage(key) ?? shared);
   const [failedId, setFailedId] = useState<string>();
   useEffect(() => {
     if (!batchId) return;
     const controller = new AbortController();
-    void fetch(`${endpoint}?batch=${batchId}`, { signal: controller.signal, cache: "no-store" })
+    void fetch(`${endpoint}?batch=${batchId}${scope ? "&controls=1" : ""}`, { signal: controller.signal, cache: "no-store" })
       .then(async response => {
         if (response.status === 404 && !controller.signal.aborted) {
           writeGeneratorStorage(key, "");
@@ -92,7 +122,7 @@ export function useVideoBatch(customer: boolean, batchId: string | null) {
         }
       }).catch(() => { if (!controller.signal.aborted) setFailedId(batchId); });
     return () => controller.abort();
-  }, [endpoint, batchId, key]);
+  }, [endpoint, batchId, key, scope]);
   const batch = loaded?.batch_id === batchId ? loaded : undefined;
   return { batch, failed: !batch && failedId === batchId };
 }

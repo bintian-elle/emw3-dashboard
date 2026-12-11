@@ -44,6 +44,6 @@ export async function postVideoPlan(request: NextRequest, visibility: "public" |
     const code = error instanceof Error ? error.message : "";
     if (error instanceof SyntaxError) return reply({ error: "invalid_request" }, 400);
     if (code === "reference_unavailable" || code === "persona_unavailable") return reply({ error: code }, 409);
-    return reply({ error: code === "invalid_ai_plan" ? code : "planner_unavailable" }, 503);
+    return reply({ error: ["invalid_ai_plan", "planner_timeout"].includes(code) ? code : "planner_unavailable" }, 503);
   }
 }

@@ -274,12 +274,13 @@ AUDIT_SCHEMA = obj(checks=array(obj(
 
 
 PLAN_SCHEMA = obj(
+    kind={"type": "string", "enum": ["plan", "question"]},
     reply=STRING, ruleIds=array(STRING),
     directions=array(obj(title=STRING, brief=STRING, count={"type": "integer"}, ruleIds=array(STRING))),
 )
 
 
-def infer(job, workdir, prompt, context, schema, *, effort="medium"):
+def infer(job, workdir, prompt, context, schema, *, effort="medium", planning=False):
     if job and job["stop"].is_set():
         raise JobCancelled()
     with tempfile.TemporaryDirectory(prefix="script-lab-video-") as temporary:
@@ -292,11 +293,13 @@ def infer(job, workdir, prompt, context, schema, *, effort="medium"):
             task = prompt + "\n\nRead-only planning context:\n" + json.dumps(context, ensure_ascii=False)
         internal = job is None or DATABASE_NAME == "emw3_script_lab_internal"
         command = ["codex", "-a", "never", "exec"]
-        if internal:
+        if internal and not planning:
             command += ["--ignore-user-config"]
-        model = os.environ.get("AI_VIDEO_MODEL", "gpt-5.6-sol" if internal else "gpt-6.2-sol")
-        command += ["--model", model,
-                   "-c", f'model_reasoning_effort="{effort}"', "--ephemeral", "--sandbox", "read-only",
+        model = (os.environ.get("AI_VIDEO_PLANNER_MODEL") if planning else
+                 os.environ.get("AI_VIDEO_MODEL", "gpt-5.6-sol" if internal else "gpt-6.2-sol"))
+        if model:
+            command += ["--model", model]
+        command += ["-c", f'model_reasoning_effort="{effort}"', "--ephemeral", "--sandbox", "read-only",
                    "--skip-git-repo-check", "--output-schema", str(contract), "--output-last-message", str(target), "-"]
         timeout_seconds = 360 if job else 80
         deadline = time.monotonic() + timeout_seconds
@@ -788,7 +791,18 @@ def main():
         return
     if options.plan:
         prompt = (AGENT_DIR / "ai-video-planning.md").read_text(encoding="utf-8")
-        result = infer(None, None, prompt, json.load(sys.stdin), PLAN_SCHEMA, effort="low")
+        def stop_planner(_signal, _frame):
+            raise JobCancelled()
+
+        signal.signal(signal.SIGTERM, stop_planner)
+        try:
+            result = infer(None, None, prompt, json.load(sys.stdin), PLAN_SCHEMA, effort="low", planning=True)
+        except JobCancelled:
+            return
+        except subprocess.TimeoutExpired:
+            sys.exit("planner_timeout")
+        except (OSError, ValueError, subprocess.SubprocessError):
+            sys.exit("planner_unavailable")
         print(json.dumps(result, ensure_ascii=False))
         return
     if options.db_ssh and not options.internal_db:

@@ -128,7 +128,7 @@ export default function ScriptLabWorkbench({ project, publicView, canManageRules
     <WorkbenchHeader section={section} brand={brand} product={product} />
     {projectLoading && section !== "generator" && <WorkbenchLoadingPanel />}
 
-    {!projectLoading && section === "candidates" && <ScriptCandidates customer={publicView} canReview={canManageRules} t={t} />}
+    {!projectLoading && section === "candidates" && <ScriptCandidates customer={publicView} canReview={canManageRules} selectionScope={selectionScope} t={t} />}
 
     {section === "generator" && <ScriptGenerator customer={publicView} canManage={canManageRules} pending={projectLoading} selectionScope={selectionScope} t={t} />}
 

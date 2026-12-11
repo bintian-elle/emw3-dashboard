@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, FileText, Plus, Sparkles, X } from "lucide-react";
+import { ArrowUp, FileText, Plus, Sparkles, Square, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -80,6 +80,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
   }
   const [suggestion, setSuggestion] = useState<VideoPlan>();
   const [thinking, setThinking] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const [chatError, setChatError] = useState("");
   const optionsController = useRef<AbortController | null>(null);
   const chatController = useRef<AbortController | null>(null);
@@ -118,11 +119,19 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
 
   useEffect(() => () => chatController.current?.abort(), []);
 
-  async function talk(message: string, attachments: VideoChatAttachment[] = []) {
-    if (!enabled || thinking || (!message.trim() && !attachments.length)) return;
+  function stopPlanning() {
+    chatController.current?.abort();
+    chatController.current = null;
+    setThinking(false);
+    setStopped(true);
+  }
+
+  async function talk(message: string, attachments: VideoChatAttachment[] = [], applyPlan?: (plan: VideoPlan) => void) {
+    if (!enabled || chatController.current || (!message.trim() && !attachments.length)) return;
     const text = message.trim() || t(["Use the attached brief to draft a plan.", "请根据附件拟定生成计划。"]);
     const conversation: VideoChatMessage[] = [...messages.slice(-20), { role: "user", text, ...(attachments.length ? { attachments } : {}) }];
     setMessages(conversation);
+    setStopped(false);
     setChatError("");
     setSuggestion(undefined);
     setThinking(true);
@@ -154,18 +163,35 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
         method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: conversation.slice(attachments.length || conversation.some(entry => entry.attachments?.length) ? -7 : -21), plan: proposal }),
       });
-      const result = await response.json() as { plan?: VideoPlan; reply?: string; error?: string };
+      const result = await response.json() as { kind?: "plan" | "question"; plan?: VideoPlan; reply?: string; error?: string };
       if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(result.error ?? "planner_unavailable");
-      if (!result.plan || !result.reply) throw new Error("invalid_ai_plan");
+      if (!result.reply || (result.kind !== "question" && !result.plan)) throw new Error("invalid_ai_plan");
       setMessages([...conversation, { role: "assistant", text: result.reply }]);
-      setSuggestion(result.plan);
+      if (result.kind === "plan" && result.plan) {
+        applyPlan?.(result.plan);
+        setSuggestion(result.plan);
+      }
     } catch (error) {
-      if (!controller.signal.aborted) setChatError(error instanceof Error && error.message === "reference_unavailable"
-        ? t(["A selected reference is unavailable. Update references and try again.", "部分参考素材已失效，请更新选择后重试。"])
-        : t(["AI Video could not prepare a plan. Try again or select the reference variables manually.", "AI Video 暂时无法提案，可以重试或手动选择参考变量。"]));
+      if (controller.signal.aborted) return;
+      const code = error instanceof Error ? error.message : "";
+      if (code === "invalid_ai_plan") {
+        setMessages([...conversation, { role: "assistant", text: t([
+          "I couldn’t match the draft to the available options. Which market, pain point and script count should I use?",
+          "这次的方案没能匹配页面上的选项。你想用哪个市场、解决哪个痛点、生成几条剧本？",
+        ]) }]);
+      } else {
+        setChatError(code === "planner_timeout"
+          ? t(["AI Video timed out. Please resend your last message.", "AI Video 响应超时，请重新发送刚才的需求。"])
+          : code === "persona_unavailable"
+            ? t(["The selected persona is unavailable. Choose a persona and try again.", "当前人设不可用，请选择一个人设后重试。"])
+            : t(["AI Video is unavailable. Your current plan is still here. Please retry.", "AI Video 暂时不可用，当前计划已保留，请重试。"]));
+      }
     } finally {
-      if (!controller.signal.aborted) setThinking(false);
+      if (chatController.current === controller) {
+        chatController.current = null;
+        setThinking(false);
+      }
     }
   }
 
@@ -188,11 +214,12 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
       const ids = new Set(options?.trends.filter(option => option.source === source).map(option => option.id));
       setReferences("trendIds", enabled ? [...new Set([...trendIds, ...ids])] : trendIds.filter(id => !ids.has(id)));
     },
-    messages, thinking, chatError, talk, suggestionPlan, history, archiveConversation,
+    messages, thinking, stopped, chatError, talk, stopPlanning, suggestionPlan, history, archiveConversation,
     newConversation() {
       chatController.current?.abort();
       chatController.current = null;
       setThinking(false);
+      setStopped(false);
       archiveConversation();
       setMessages([]);
       writeGeneratorStorage(conversationKey, "");
@@ -320,9 +347,9 @@ export function InternalVideoBatchSettings({ studio, t, hidePersona = false }: {
   </div>;
 }
 
-export function VideoChatComposer({ text, setText, disabled, t, placeholder, onReferences, onSend }: {
+export function VideoChatComposer({ text, setText, disabled, t, placeholder, onReferences, onSend, onStop }: {
   text: string; setText: (text: string) => void; disabled: boolean; t: Translate; placeholder: string;
-  onReferences?: () => void; onSend: (text: string, attachments: VideoChatAttachment[]) => void;
+  onReferences?: () => void; onSend: (text: string, attachments: VideoChatAttachment[]) => void; onStop?: () => void;
 }) {
   const [attachments, setAttachments] = useState<VideoChatAttachment[]>([]);
   const [uploadError, setUploadError] = useState("");
@@ -384,8 +411,10 @@ export function VideoChatComposer({ text, setText, disabled, t, placeholder, onR
           title={t(["Upload TXT, Markdown, CSV or JSON", "上传 TXT、Markdown、CSV 或 JSON"])}
           disabled={disabled || reading || attachments.length >= videoChatUpload.maxFiles}
           onClick={() => picker.current?.click()}><Plus size={20} aria-hidden="true" /></button>
-        <button className={styles.sendButton} type="submit" disabled={!canSend}
-          aria-label={t(["Send", "发送"])} title={t(["Send", "发送"])}><ArrowUp size={19} aria-hidden="true" /></button>
+        {onStop ? <button className={styles.sendButton} type="button" onClick={onStop}
+          aria-label={t(["Stop response", "停止回复"])} title={t(["Stop response", "停止回复"])}><Square size={15} fill="currentColor" aria-hidden="true" /></button>
+          : <button className={styles.sendButton} type="submit" disabled={!canSend}
+            aria-label={t(["Send", "发送"])} title={t(["Send", "发送"])}><ArrowUp size={19} aria-hidden="true" /></button>}
       </div>
     </form>
     {uploadError && <p role="alert" className={buttons.error}>{uploadError}</p>}
@@ -426,15 +455,15 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
         <strong>{message.role === "user" ? t(["You", "你"]) : "AI Video"}</strong><p>{message.text}{message.attachments?.map((file, index) => <span className={styles.chatAttachment} key={index}><FileText size={13} aria-hidden="true" />{file.name}</span>)}</p>
       </div>)}
       {studio.thinking && <p role="status" className={styles.muted}>{t(["AI Video is drafting a plan…", "AI Video 正在拟定方案…"])}</p>}
+      {studio.stopped && <p role="status" className={styles.muted}>{t(["Response stopped", "已停止回复"])}</p>}
       {studio.chatError && <p role="alert" className={buttons.error}>{studio.chatError}</p>}
       {studio.suggestionPlan && <div className={styles.proposal}>
         <div>
-          <b>{t([`${planCount(studio.suggestionPlan.directions)} proposed scripts`, `建议生成 ${planCount(studio.suggestionPlan.directions)} 条剧本`])}</b>
+          <b>{t([`Plan updated · ${planCount(studio.suggestionPlan.directions)} scripts`, `已更新计划 · ${planCount(studio.suggestionPlan.directions)} 条剧本`])}</b>
           {!!suggestedVariables?.length && <p className={styles.muted}>{suggestedVariables.join(" · ")}</p>}
         </div>
         <div className={styles.actions}>
-          <button type="button" className={buttons.secondary} disabled={disabled} onClick={() => onAdopt(studio.suggestionPlan!)}>{t(["Apply and edit", "采纳并编辑"])}</button>
-          <button type="button" className={buttons.primary} disabled={disabled} onClick={() => onReview(studio.suggestionPlan!)}>{t(["Review AI plan", "确认 AI 方案"])}</button>
+          <button type="button" className={buttons.primary} disabled={disabled} onClick={() => onReview(studio.currentPlan)}>{t(["Review AI plan", "确认 AI 方案"])}</button>
         </div>
       </div>}
       {activity}
@@ -445,10 +474,11 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
       {([["Analyze the selected reference hook", "拆解所选素材的开头钩子"], ["Strengthen the first five seconds", "强化前 5 秒钩子"], ["Suggest a different setting and camera angle", "换一个场景和机位"]] as const).map(prompt => <button key={prompt[0]} type="button" onClick={() => setText(t(prompt))}>{t(prompt)}</button>)}
     </div>
     <VideoChatComposer text={text} setText={setText} disabled={disabled || studio.thinking} t={t}
+      onStop={studio.thinking ? studio.stopPlanning : undefined}
       placeholder={t(["Describe your brief · @ to choose references", "输入剧本需求 · 输入 @ 选择素材"])} onReferences={onReferences}
       onSend={(value, files) => {
         followLatest.current = true;
-        void studio.talk(value, files);
+        void studio.talk(value, files, onAdopt);
       }} />
     </div>
   </Card>;
