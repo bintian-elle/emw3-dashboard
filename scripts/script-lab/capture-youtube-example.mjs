@@ -4,8 +4,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-const [id, output] = process.argv.slice(2);
-if (!/^[A-Za-z0-9_-]{11}$/.test(id ?? "") || !output) throw new Error("Expected YouTube ID and output directory");
+const [id, output, platform = "youtube"] = process.argv.slice(2);
+const videoUrl = platform === "youtube" && /^[A-Za-z0-9_-]{11}$/.test(id ?? "")
+  ? `https://www.youtube.com/watch?v=${id}`
+  : platform === "tiktok" && /^\d{15,24}$/.test(id ?? "")
+    ? `https://www.tiktok.com/player/v1/${id}?autoplay=1`
+    : platform === "instagram" && /^[A-Za-z0-9_-]{5,24}$/.test(id ?? "")
+      ? `https://www.instagram.com/p/${id}/embed/`
+      : undefined;
+if (!videoUrl || !output) throw new Error("Expected original video ID, output directory and supported platform");
 
 const profile = await mkdtemp(join(tmpdir(), "script-lab-youtube-"));
 const chrome = spawn("google-chrome", [...(process.env.DISPLAY ? [] : ["--headless"]), "--no-first-run", "--disable-dev-shm-usage",
@@ -54,13 +61,14 @@ async function capture() {
     if (result.error) listener.reject(new Error(result.error.message));
     else listener.resolve(result.result);
   });
-  await command("Page.navigate", { url: `https://www.youtube.com/watch?v=${id}` });
+  await command("Page.navigate", { url: videoUrl });
   let duration;
   for (let retry = 0; retry < 30 && !duration; retry++) {
     duration = await evaluate(`(() => {
       const video = document.querySelector('video');
       if (!video) return null;
       video.muted = true;
+      if (${JSON.stringify(platform)} !== 'youtube' && video.readyState < 2) void video.play().catch(() => undefined);
       if (!video.videoWidth || video.readyState < 2 || !Number.isFinite(video.duration)
         || document.querySelector('.ad-showing')) return null;
       video.pause();

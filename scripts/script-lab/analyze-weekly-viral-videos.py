@@ -25,19 +25,13 @@ def analyze(item):
     with tempfile.TemporaryDirectory(prefix="script-lab-viral-analysis-") as tmp:
         folder = Path(tmp)
         try:
-            original = PUBLIC_POST["read_public_post"](source).get("media")
-            safe_media = WORKER["verified_media_url"]({"video": original})
-            if not safe_media and source["platform"] == "tiktok" and isinstance(original, str):
-                parsed = urlsplit(original)
-                if (parsed.scheme == "https" and not parsed.username and not parsed.password
-                        and not parsed.port and (parsed.hostname or "").endswith(".tiktok.com")):
-                    safe_media = original
-            if not safe_media:
-                raise ValueError("Public MP4 link is unavailable")
-            media = WORKER["trend_media"](safe_media, folder)
-        except (OSError, ValueError, KeyError, TypeError):
-            media = WORKER["public_post_media"](source, folder)
-        duration, frames = WORKER["sample_file"](media, folder)
+            duration, frames = sample_public_media(source, folder)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            completed = subprocess.run(["node", str(ROOT / "capture-youtube-example.mjs"),
+                source["id"], str(folder), source["platform"]], timeout=155, check=True, capture_output=True, text=True)
+            decoded = json.loads(completed.stdout)
+            duration = decoded["duration"]
+            frames = [(frame["time"], folder / frame["file"]) for frame in decoded["frames"]]
         sheet = WORKER["contact_sheet"](frames, folder)
         print(f"{item['id']}: sampled {len(frames)} frames", flush=True)
         post_id = source["id"]
@@ -60,6 +54,23 @@ def analyze(item):
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
                 if attempt == 1:
                     raise
+
+
+def sample_public_media(source, folder):
+    try:
+        original = PUBLIC_POST["read_public_post"](source).get("media")
+        safe_media = WORKER["verified_media_url"]({"video": original})
+        if not safe_media and source["platform"] == "tiktok" and isinstance(original, str):
+            parsed = urlsplit(original)
+            if (parsed.scheme == "https" and not parsed.username and not parsed.password
+                    and not parsed.port and (parsed.hostname or "").endswith(".tiktok.com")):
+                safe_media = original
+        if not safe_media:
+            raise ValueError("Public MP4 link is unavailable")
+        media = WORKER["trend_media"](safe_media, folder)
+    except (OSError, ValueError, KeyError, TypeError):
+        media = WORKER["public_post_media"](source, folder)
+    return WORKER["sample_file"](media, folder)
 
 
 def process(item):
