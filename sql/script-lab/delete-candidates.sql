@@ -1,5 +1,15 @@
 \set ON_ERROR_STOP on
 BEGIN;
+CREATE OR REPLACE FUNCTION script_lab.can_delete_video_candidate(actor text, owner_email text)
+RETURNS boolean
+LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT coalesce(nullif(lower(btrim(actor)), '') IN (
+    lower(btrim(owner_email)), 'bintian.feng@elle-media.com'
+  ), false);
+$$;
+REVOKE ALL ON FUNCTION script_lab.can_delete_video_candidate(text,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION script_lab.can_delete_video_candidate(text,text) TO ubuntu;
+
 CREATE OR REPLACE FUNCTION script_lab.delete_video_candidates(
   target_batch uuid, script_ids jsonb, actor text, public_view boolean
 )
@@ -16,7 +26,7 @@ BEGIN
   SELECT j.* INTO batch FROM script_lab.video_jobs j
   JOIN script_lab.projects p ON p.slug=j.project_slug
   WHERE j.project_slug='biceek' AND j.batch_id=target_batch AND j.mode='script'
-    AND j.status='completed' AND lower(j.requested_by)=lower(actor)
+    AND j.status='completed' AND script_lab.can_delete_video_candidate(actor, j.requested_by)
     AND (NOT public_view OR p.is_published)
   FOR UPDATE OF j;
   IF NOT FOUND THEN RETURN; END IF;

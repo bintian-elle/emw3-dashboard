@@ -94,7 +94,7 @@ export async function deleteVideoCandidates(batchId: string, ids: string[], emai
 
 export async function loadVideoBatch(batchId: string, visibility: Visibility, actorEmail = "") {
   const [batch] = await queryScriptLabFor<VideoBatch>(visibility,
-    `SELECT ${columns}, ${position}, (lower(j.requested_by)=lower($2)) AS can_delete, j.result->'scripts' AS scripts, CASE WHEN j.mode='script' THEN coalesce((
+    `SELECT ${columns}, ${position}, (j.mode='script' AND script_lab.can_delete_video_candidate($2, j.requested_by)) AS can_delete, j.result->'scripts' AS scripts, CASE WHEN j.mode='script' THEN coalesce((
         SELECT jsonb_agg(selected.board) FROM (
           SELECT DISTINCT ON (entry.script_id) entry.board FROM (${scriptStoryboardEntries}) entry
           WHERE EXISTS (SELECT 1 FROM jsonb_array_elements(coalesce(j.result->'scripts','[]'::jsonb)) script
