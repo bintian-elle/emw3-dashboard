@@ -6,7 +6,7 @@ import type { ScriptJobStatus } from "@/lib/script-lab-provider";
 
 const pollInterval = 5000;
 export const grokWaitLimit = 5 * 60_000;
-export const grokGenerating = ["Generating (about 1–2 minutes)", "生成中（约 1–2 分钟）"] as const;
+export const grokGenerating = ["Generating", "生成中"] as const;
 
 export function grokErrorMessage(error: unknown, t: (pair: LocalizedText) => string) {
   const code = error instanceof Error ? error.message : String(error);
