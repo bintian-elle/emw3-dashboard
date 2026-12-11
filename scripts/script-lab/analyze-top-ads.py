@@ -37,12 +37,16 @@ COMMIT;
 
 PROMPT=Path(__file__).with_name("top-ads-analysis-prompt.txt").read_text()
 
-source=Path(sys.argv[1])
-rows=list(map(json.loads,source.read_text().splitlines()))
-pending=set(db(f"""SELECT substring(id, {len(ID_PREFIX) + 1}) FROM script_lab.trend_references
+rows = json.loads(db(f"""SELECT COALESCE(json_agg(json_build_object(
+    'id', substring(id, {len(ID_PREFIX) + 1}), 'src', item->>'video',
+    'duration', item->'durationSeconds') ORDER BY checked_at DESC), '[]'::json)
+FROM script_lab.trend_references
 WHERE id LIKE '{ID_PREFIX}%' AND item->>'kind'='ad' AND item->>'market'='{MARKET}' AND expires_at > now()
-  AND item ? 'video' AND NOT COALESCE(item->'videoAnalysis','{{}}'::jsonb) ? 'sourceBreakdown';""").splitlines())
-rows=[r for r in rows if r["id"] in pending]
+  AND NULLIF(btrim(item->>'video'), '') IS NOT NULL
+  AND NOT COALESCE(item->'videoAnalysis','{{}}'::jsonb) ? 'sourceBreakdown';"""))
+if len(sys.argv) > 1:
+    fresh = {row["id"]: row for row in map(json.loads, Path(sys.argv[1]).read_text().splitlines())}
+    rows = [fresh.get(row["id"], row) for row in rows]
 print("Pending new or unfinished ads:",len(rows),flush=True)
 if not rows:
     sys.exit(0)
@@ -55,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix="script-lab-ai-ad-") as temp:
  for row in rows:
     try:
         assert re.fullmatch(r"\d{15,24}",row["id"])
-        path=make_sheet(row,folder)
+        path=make_sheet(row, folder, attempts=2)
         ready.append((row["id"],path))
         print("Frames ready:",row["id"],flush=True)
     except (ValueError, OSError, subprocess.SubprocessError) as exc:

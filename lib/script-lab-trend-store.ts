@@ -1,7 +1,7 @@
 import "server-only";
 
 import { queryScriptLab } from "./script-lab-store";
-import { type TrendFeed, type TrendItem } from "./script-lab-trends";
+import { isPublishableTrend, type TrendFeed, type TrendItem } from "./script-lab-trends";
 
 const hour = 3_600_000;
 const instagramMinimum = 6;
@@ -58,7 +58,7 @@ export async function loadTrendFeed(): Promise<TrendFeed> {
   const instagramHours = instagram.some(item => item.coverageHours === 720) ? 720 : instagram.length ? 168 : null;
   return {
     items: [
-      ...items.filter(item => item.source === "tiktok" && (item.kind === "ad" ? item.coverageHours === 168 : recent(item, 168)))
+      ...items.filter(item => item.source === "tiktok" && isPublishableTrend(item) && (item.kind === "ad" ? item.coverageHours === 168 : recent(item, 168)))
         .sort((first, second) => (first.rank ?? 0) - (second.rank ?? 0)),
       ...instagram,
       ...items.filter(item => item.source === "google" && recent(item, 24))

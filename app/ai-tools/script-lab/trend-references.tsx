@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { CustomerAccount } from "@/app/script-lab/customer-account";
 import { Card } from "@/components/ui/card";
 import type { LocalizedText } from "@/lib/script-lab-project";
-import { emptyTrendFeed, trendMarkets, trendSources, type TrendFeed, type TrendItem, type TrendSource } from "@/lib/script-lab-trends";
+import { emptyTrendFeed, isPublishableTrend, trendMarkets, trendSources, type TrendFeed, type TrendItem, type TrendSource } from "@/lib/script-lab-trends";
 import { useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import styles from "./trends.module.css";
 import candidateStyles from "./workbench.module.css";
@@ -309,7 +309,8 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
     instagram: `Instagram · ${t(["Hashtags", "话题库"])}`,
     google: t(["Google Trends · Last 24h", "Google Trends · 近 24 小时"]),
   };
-  const items = feed.items.filter(item => item.source === source && (useTopicFilter ? item.hashtag === `#${visibleTopic}` : !market || item.market === market));
+  const items = feed.items.filter(item => item.source === source && isPublishableTrend(item) &&
+    (useTopicFilter ? item.hashtag === `#${visibleTopic}` : !market || item.market === market));
 
   return <div className={styles.feed}>
     {customer && loginPrompt > 0 && <div hidden><CustomerAccount key={loginPrompt} email={null} autoOpen returnTo="/script-lab/trends" /></div>}
@@ -361,7 +362,7 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
     {source === "google" ? <SearchTrendList items={items} t={t} /> : <div className={styles.grid}>
       {items.map(item => {
         const metrics = item.kind === "ad" ? ["likes", "ctr", "budget"].map(label => ({
-          label, value: item.metrics.find(metric => metric.label === label)?.value ?? t(["Pending", "待核实"]),
+          label, value: item.metrics.find(metric => metric.label === label)?.value ?? t(["Unavailable", "暂无数据"]),
         })) : item.kind !== "search" && item.publishedAt && item.metrics.length < 3
           ? [...item.metrics, { label: "date", value: item.publishedAt.slice(0, 10) }] : item.metrics;
         return <Card key={item.id} className={styles.card}>
@@ -380,9 +381,6 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
           <CreativeSummary item={item} t={t} />
           <div className={styles.actions}>
             {item.kind !== "ad" && <a href={item.url} target="_blank" rel="noreferrer">{t(["View post", "查看原帖"])} <ExternalLink size={13} /></a>}
-            {item.kind === "ad" && !item.videoAnalysis && <span>{item.video || item.mediaId
-              ? t(["Video analysis pending", "视频分析待生成"])
-              : t(["Awaiting verified video", "视频待核实"])}</span>}
           </div>
         </Card>;
       })}

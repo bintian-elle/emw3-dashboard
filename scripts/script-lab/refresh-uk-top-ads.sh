@@ -37,12 +37,14 @@ if "$all_markets"; then
   done <<< "$markets"
   echo "Guest Top Ads completed: ${completed[*]:-none}; unsuccessful: ${failed[*]:-none}."
   analysis_failed=()
-  for market in "${completed[@]}"; do
+  if "$check_only"; then [[ -z "${failed[*]:-}" ]]; exit; fi
+  while read -r market; do
     links="$SCRIPT_LAB_TOP_ADS_ANALYSIS_DIR/$market.jsonl"
-    [[ -s "$links" ]] || continue
+    link_args=()
+    if [[ -s "$links" ]]; then link_args+=("$links"); fi
     echo "Analyzing $market Top Ads."
-    if ! SCRIPT_LAB_TOP_ADS_MARKET="$market" python3 "$tools_dir/analyze-top-ads.py" "$links"; then analysis_failed+=("$market"); fi
-  done
+    if ! SCRIPT_LAB_TOP_ADS_MARKET="$market" python3 "$tools_dir/analyze-top-ads.py" "${link_args[@]}"; then analysis_failed+=("$market"); fi
+  done <<< "$markets"
   echo "Guest Top Ads analysis incomplete: ${analysis_failed[*]:-none}."
   [[ -z "${failed[*]:-}" && -z "${analysis_failed[*]:-}" ]]
   exit

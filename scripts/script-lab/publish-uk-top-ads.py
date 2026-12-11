@@ -103,6 +103,12 @@ SELECT pg_advisory_xact_lock(60419, 20261123);
 INSERT INTO script_lab.trend_references (id, item, checked_at, expires_at)
 SELECT item->>'id', jsonb_build_object('metrics', '[]'::jsonb) || item, '{checked.isoformat()}'::timestamptz, '{expires.isoformat()}'::timestamptz
 FROM jsonb_array_elements(convert_from(decode('{encoded}','hex'),'UTF8')::jsonb) AS rows(item)
+WHERE NULLIF(btrim(item->>'video'), '') IS NOT NULL
+   OR ({str(allow_partial).lower()} AND EXISTS (
+     SELECT 1 FROM script_lab.trend_references existing WHERE existing.id = rows.item->>'id'
+       AND (NULLIF(btrim(existing.item->>'video'), '') IS NOT NULL
+         OR NULLIF(btrim(existing.item->>'mediaId'), '') IS NOT NULL)
+   ))
 ON CONFLICT (id) DO UPDATE SET item={replacement}
   {preserve_metrics},
   checked_at=excluded.checked_at, expires_at=excluded.expires_at
