@@ -43,19 +43,20 @@ export async function POST(request: Request) {
   }
 
   try {
-    const task = await getGrokTask(body.jobId);
+    const visibility = new URL(request.url).searchParams.get("workspace") === "customer" ? "public" : "internal";
+    const task = await getGrokTask(body.jobId, visibility);
     if (!task) return reply({ error: "job_not_found" }, 404);
     if (task.status !== "pending") return reply({ accepted: true });
     if (body.status === "failed") {
       const error = typeof body.error === "string" ? body.error.replace(/[\u0000]/g, "").trim().slice(0, 1000) : "";
-      await finishGrokJob(body.jobId, error || "grok_failed", null);
+      await finishGrokJob(body.jobId, error || "grok_failed", null, undefined, visibility);
       return reply({ accepted: true });
     }
     if (task.kind !== "script") return reply({ error: "unsupported_task" }, 422);
     const result = parseGrokResult(task.params, body);
     if (!result) return reply({ error: "invalid_result" }, 422);
     const rejected = result.errors.length > 0 && !result.scripts.length && !result.storyboards.length;
-    await finishGrokJob(body.jobId, rejected ? "no_usable_output" : null, result);
+    await finishGrokJob(body.jobId, rejected ? "no_usable_output" : null, result, undefined, visibility);
     return reply({ accepted: true });
   } catch {
     return reply({ error: "unavailable" }, 503);

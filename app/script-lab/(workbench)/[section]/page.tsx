@@ -16,7 +16,7 @@ export default async function Page({ params }: {
   const { section: slug } = await params;
   const retired = scriptLabRetiredSection(slug);
   if (retired) redirect(scriptLabSectionPath(retired, true));
-  const section = scriptLabSectionFromSlug(slug, true);
+  const section = scriptLabSectionFromSlug(slug);
   if (!section) notFound();
   return <CustomerProjectPage section={section} />;
 }

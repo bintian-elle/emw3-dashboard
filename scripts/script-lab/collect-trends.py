@@ -99,7 +99,7 @@ def save(items, database="emw3_script_lab"):
         topic_lock = """WHERE EXISTS (
             SELECT 1 FROM script_lab.instagram_topics
             WHERE '#' || hashtag = value->>'hashtag' FOR KEY SHARE
-        )""" if database == "emw3_script_lab_internal" else ""
+        )""" if item["source"] == "instagram" else ""
         lines.append(f"""INSERT INTO script_lab.trend_references (id,item,expires_at)
         SELECT value->>'id', value, {expiry}
         FROM (SELECT convert_from(decode('{payload}','hex'),'UTF8')::jsonb AS value) AS input
@@ -128,21 +128,22 @@ def fetch(source):
         print(source, type(error).__name__, flush=True)
         return None
 
-def internal_db(sql):
+def topic_db(sql, database="emw3_script_lab_internal"):
     return subprocess.check_output(
-        ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", "emw3_script_lab_internal"],
+        ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", database],
         input=sql, text=True, timeout=20,
     )
 
 
-def save_topic(tag, items):
+def save_topic(tag, items, database="emw3_script_lab_internal"):
     for item in items:
-        item["id"] = f"instagram:{tag}:{item['id'].rsplit(':', 1)[1]}"
-    save(items, database="emw3_script_lab_internal")
+        if tag != "bikecommuting" or database != "emw3_script_lab":
+            item["id"] = f"instagram:{tag}:{item['id'].rsplit(':', 1)[1]}"
+    save(items, database=database)
 
 
-def collect_requested_topic():
-    row = internal_db("""
+def collect_requested_topic(database):
+    row = topic_db("""
         WITH claimed AS (
         UPDATE script_lab.instagram_topics SET collection_status = 'running', collection_requested_at = now()
         WHERE hashtag = (
@@ -154,24 +155,24 @@ def collect_requested_topic():
         RETURNING hashtag, collection_requested_at
         )
         SELECT json_build_array(hashtag, collection_requested_at) FROM claimed;
-    """).strip()
+    """, database).strip()
     if not row:
         return
     tag, claimed_at = json.loads(row)
     status = "done"
     try:
-        save_topic(tag, instagram(tag))
+        save_topic(tag, instagram(tag), database)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print("Instagram topic", tag, "failed:", type(error).__name__, flush=True)
         status = "failed"
     key = tag.encode().hex()
     timestamp = claimed_at.encode().hex()
-    internal_db(f"""
+    topic_db(f"""
         UPDATE script_lab.instagram_topics SET collection_status = '{status}'
         WHERE hashtag = convert_from(decode('{key}', 'hex'), 'UTF8')
           AND collection_requested_at = convert_from(decode('{timestamp}', 'hex'), 'UTF8')::timestamptz
           AND collection_status = 'running';
-    """)
+    """, database)
     print("Instagram topic", tag, status, flush=True)
 
 
@@ -181,26 +182,31 @@ if __name__ == "__main__":
     source_options.add_argument("--instagram-only", action="store_true", help="Collect Instagram #bikecommuting")
     source_options.add_argument("--google-only", action="store_true", help="Collect Google Trends for the configured markets")
     source_options.add_argument("--requested-instagram", action="store_true", help="Collect the next requested internal topic")
+    parser.add_argument("--customer", action="store_true", help="Serve customer-requested Instagram collections")
     args = parser.parse_args()
     if args.requested_instagram:
-        collect_requested_topic()
+        collect_requested_topic("emw3_script_lab" if args.customer else "emw3_script_lab_internal")
         raise SystemExit(0)
-    sources = ("instagram",) if args.instagram_only else MARKETS if args.google_only else (*MARKETS, "instagram")
+    if args.instagram_only:
+        topics = {db: topic_db("SELECT hashtag FROM script_lab.instagram_topics ORDER BY created_at;", db).splitlines()
+                  for db in ("emw3_script_lab", "emw3_script_lab_internal")}
+        snapshots = {}
+        failures = 0
+        for db, tags in topics.items():
+            for tag in tags:
+                try:
+                    if tag not in snapshots:
+                        snapshots[tag] = instagram(tag)
+                    save_topic(tag, [dict(item) for item in snapshots[tag]], db)
+                    print("Instagram topic", tag, db, "candidates:", len(snapshots[tag]), flush=True)
+                except (OSError, ValueError, subprocess.SubprocessError) as error:
+                    failures += 1
+                    print("Instagram topic", tag, "failed:", type(error).__name__, flush=True)
+        raise SystemExit(int(bool(failures and not snapshots)))
+    sources = MARKETS
     with ThreadPoolExecutor(max_workers=4) as pool:
         batches = list(pool.map(fetch, sources))
     save([item for batch in batches if batch is not None for item in batch])
-    if args.instagram_only:
-        tags = internal_db("SELECT hashtag FROM script_lab.instagram_topics ORDER BY created_at;").splitlines()
-        for tag in tags:
-            try:
-                items = batches[0] if tag == "bikecommuting" else instagram(tag)
-                if items is not None:
-                    save_topic(tag, items)
-                    print("Instagram topic", tag, "candidates:", len(items), flush=True)
-            except (OSError, ValueError, subprocess.SubprocessError) as error:
-                print("Instagram topic", tag, "failed:", type(error).__name__, flush=True)
-        if batches[0] is None:
-            raise SystemExit(1)
     if args.google_only:
         failed = [market for market, batch in zip(MARKETS, batches) if batch is None]
         if failed:

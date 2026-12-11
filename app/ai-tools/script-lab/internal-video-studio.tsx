@@ -32,7 +32,6 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
   const storageKey = `script-lab:${visibility}:plan:v1:${scope}`;
   const stored = parseStored<StudioDraft>(useGeneratorStorage(storageKey));
   const draft: StudioDraft = stored ?? { directions: [], ...noReferences };
-  const personaId = customer ? undefined : (draft.personaId === undefined ? defaultPersona.id : draft.personaId) ?? undefined;
   const defaultDirection: VideoDirection = {
     title: t(["Script batch", "剧本批次"]),
     brief: t(["Use the selected persona, reference variables, and materials to write acquisition video scripts.",
@@ -48,6 +47,9 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
   const options = cachedOptions && { ...cachedOptions, examples: cachedOptions.examples.map(option => ({
     ...option, id: customer ? option.id : internalExampleReferenceId(option.id),
   })) };
+  const initialPersona = !customer || options?.personas?.some(persona => persona.id === defaultPersona.id)
+    ? defaultPersona.id : undefined;
+  const personaId = (draft.personaId === undefined ? initialPersona : draft.personaId) ?? undefined;
   function selectedReferences(kind: keyof Selections, available: VideoReferenceOption[] | undefined) {
     if (draft.customReferences?.includes(kind)) {
       const ids = kind === "exampleIds" && !customer ? draft[kind].map(internalExampleReferenceId) : draft[kind];

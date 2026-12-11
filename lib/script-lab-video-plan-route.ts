@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLocalScriptLabHost } from "@/lib/script-lab-host";
 import { listInternalVideoReferences, suggestInternalVideoPlan } from "@/lib/script-lab-internal-plan";
+import { hasGrokConfiguration } from "@/lib/script-lab-grok-store";
 import { getVideoActor } from "@/lib/script-lab-video-actor";
 import { parsePlan, videoChatUpload, type VideoChatMessage } from "@/lib/script-lab-video-plan";
 
@@ -9,8 +10,12 @@ const reply = (body: unknown, status = 200) =>
 
 export async function getVideoPlan(request: NextRequest, visibility: "public" | "internal") {
   try {
-    if (!await getVideoActor(visibility, request.headers.get("host") ?? "")) return reply({ error: "forbidden" }, 403);
-    return reply(await listInternalVideoReferences(visibility));
+    if (visibility === "internal" && !await getVideoActor(visibility, request.headers.get("host") ?? "")) {
+      return reply({ error: "forbidden" }, 403);
+    }
+    return reply({ ...await listInternalVideoReferences(visibility),
+      generationProvider: visibility === "public" && !hasGrokConfiguration() ? "chatgpt" : "grok" });
+
   } catch {
     return reply({ error: "unavailable" }, 503);
   }
@@ -28,7 +33,6 @@ export async function postVideoPlan(request: NextRequest, visibility: "public" |
     if (!body || typeof body !== "object" || !("messages" in body) || !("plan" in body)) return reply({ error: "invalid_request" }, 400);
     const messages = body.messages as VideoChatMessage[];
     const plan = parsePlan(body.plan);
-    if (visibility === "public" && plan?.personaId) return reply({ error: "invalid_request" }, 400);
     if (!plan || !Array.isArray(messages) || messages.length < 1 || messages.length > 21 || messages.at(-1)?.role !== "user" ||
         !messages.every(entry => entry && ["assistant", "user"].includes(entry.role) && typeof entry.text === "string" &&
           entry.text.trim() && entry.text.length <= 3500 && (entry.attachments === undefined ||

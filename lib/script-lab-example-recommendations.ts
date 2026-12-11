@@ -3,12 +3,12 @@ import "server-only";
 import { spawn } from "node:child_process";
 import { resolve } from "node:path";
 import { parseTextExample } from "./script-lab-manual-example";
-import { queryScriptLabFor } from "./script-lab-store";
+import { queryScriptLabFor, type ScriptLabVisibility } from "./script-lab-store";
 
 type Candidate = { id: string; batch_id: string; script_id: string; title: [string, string]; content: unknown };
 
-export async function recommendExamples(message: string, signal: AbortSignal) {
-  const candidates = await queryScriptLabFor<Candidate>("internal", `
+export async function recommendExamples(message: string, signal: AbortSignal, visibility: ScriptLabVisibility) {
+  const candidates = await queryScriptLabFor<Candidate>(visibility, `
     SELECT j.batch_id::text || ':' || (s->>'id') AS id, j.batch_id::text AS batch_id,
            s->>'id' AS script_id, s->'pain' AS title,
            jsonb_build_object('copy',left((s->'copy')::text,1300),'combination',s->'combination') AS content
@@ -54,8 +54,8 @@ export async function recommendExamples(message: string, signal: AbortSignal) {
   return { draft: null, recommendations };
 }
 
-export async function confirmRecommendedExamples(ids: { batch_id: string; script_id: string }[], actor: { scope: string; email: string }) {
-  return queryScriptLabFor("internal", `
+export async function confirmRecommendedExamples(ids: { batch_id: string; script_id: string }[], actor: { scope: string; email: string }, visibility: ScriptLabVisibility) {
+  return queryScriptLabFor(visibility, `
     INSERT INTO script_lab.script_reviews (project_slug,batch_id,script_id,script_revision,decision,note,actor_scope,actor_email)
     SELECT 'biceek', 'example:' || c.batch_id, c.script_id, c.revision, 'approved', c.title, $2, $3
     FROM (

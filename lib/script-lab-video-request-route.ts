@@ -7,7 +7,7 @@ import { prepareScriptLabVideoRequest } from "./script-lab-video-request";
 import { prepareInternalVideoPlan } from "./script-lab-internal-plan";
 import { parsePlan } from "./script-lab-video-plan";
 import { loadTrendReference } from "./script-lab-trend-store";
-import { finishGrokJob, isGrokDispatchError, submitGrokScriptJob } from "./script-lab-grok-store";
+import { finishGrokJob, hasGrokConfiguration, isGrokDispatchError, submitGrokScriptJob } from "./script-lab-grok-store";
 
 export async function prepareVideoRequest(request: NextRequest, visibility: "public" | "internal") {
   const headers = { "Cache-Control": "private, no-store" };
@@ -32,30 +32,28 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
     if (!actor) return reply({ error: "forbidden" }, 403);
     if (input?.action === "cancel") {
       if (typeof input.job_id !== "string" || !videoIdPattern.test(input.job_id)) return reply({ error: "invalid_request" }, 400);
-      if (visibility === "internal") {
-        const current = await loadVideoJob(input.job_id, visibility);
-        if (current?.provider === "grok") {
-          const stopped = await finishGrokJob(input.job_id, "cancelled", null, actor.email);
-          return stopped ? reply({ job: await loadVideoJob(input.job_id, visibility) }) : reply({ error: "job_not_cancellable" }, 409);
-        }
+      const current = await loadVideoJob(input.job_id, visibility);
+      if (current?.provider === "grok") {
+        const stopped = await finishGrokJob(input.job_id, "cancelled", null, actor.email, visibility);
+        return stopped ? reply({ job: await loadVideoJob(input.job_id, visibility) }) : reply({ error: "job_not_cancellable" }, 409);
       }
       const job = await cancelVideoJob(input.job_id, actor.email, visibility);
       return job ? reply({ job }) : reply({ error: "job_not_cancellable" }, 409);
     }
     if (visibility === "internal" || input?.action === "confirm_plan") {
       const plan = parsePlan(input?.plan);
-      if (input?.action !== "confirm_plan" || !plan || (visibility === "public" && plan.personaId) || typeof input.request_id !== "string" || !videoIdPattern.test(input.request_id)) {
+      if (input?.action !== "confirm_plan" || !plan || typeof input.request_id !== "string" || !videoIdPattern.test(input.request_id)) {
         return reply({ error: "invalid_request" }, 400);
       }
       const result = await prepareInternalVideoPlan(plan, input.request_id, visibility);
       if (!result.payload) return reply(result, result.error === "project_unavailable" ? 404 : 409);
-      if (visibility === "public") {
+      if (visibility === "public" && !hasGrokConfiguration()) {
         const job = await enqueueVideoJob(result.payload, actor, visibility);
         return job ? reply({ job }, 202) : reply({ error: "project_unavailable" }, 404);
       }
       return reply(await submitGrokScriptJob({
         ...result.payload, plan, provider: "grok",
-      }, actor, result.payload.run_id));
+      }, actor, result.payload.run_id, visibility));
     }
     const ids = input?.selected_rule_ids;
     if (!Array.isArray(ids) || !ids.every(id => typeof id === "string" && videoIdPattern.test(id))) {

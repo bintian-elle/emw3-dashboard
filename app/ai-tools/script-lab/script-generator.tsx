@@ -55,8 +55,8 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const latestJobId = useGeneratorStorage(jobKey);
   const grokKey = `${jobKey}:grok`;
   const pendingGrok = useGeneratorStorage(grokKey);
-  const grokId = pendingGrok && pendingGrok === latestJobId && !customer ? pendingGrok : null;
-  const grokOutcome = useGrokJob(grokId);
+  const grokId = pendingGrok && pendingGrok === latestJobId ? pendingGrok : null;
+  const grokOutcome = useGrokJob(grokId, customer);
   const jobs = useVideoJobs(customer, !pending, canManage ? selectionScope : undefined);
   const stopEndpoint = canManage ? videoEndpoint(customer) : undefined;
   const job = jobs.find(item => item.id === latestJobId) ?? (submitted?.id === latestJobId ? submitted : undefined)
@@ -206,7 +206,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
       if (response.ok && (result.job || result.jobId)) {
         if (confirmation) { adoptPlan(confirmation.plan); setConfirmation(undefined); }
         setSubmitted(result.job);
-        if (!customer) writeGeneratorStorage(grokKey, result.jobId ?? "");
+        writeGeneratorStorage(grokKey, result.jobId ?? "");
         writeGeneratorStorage(jobKey, result.job?.id ?? result.jobId!);
       } else {
         if (result.error === "selection_changed") library.reload();
@@ -417,7 +417,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
           </>}
           context={<>
             {customer && !canManage && <button type="button" onClick={() => setLoginPrompt(count => count + 1)}>{t(["Sign in to use AI Video", "登录后使用 AI Video"])}</button>}
-            {!customer && <button type="button" onClick={() => setContextDialog("settings")}>{studio.options?.personas?.find(row => row.id === studio.currentPlan.personaId)?.name ?? (studio.currentPlan.personaId === "ellie-brooks" ? "Ellie Brooks" : t(["Persona", "人设"]))}</button>}
+            <button type="button" onClick={() => setContextDialog("settings")}>{studio.options?.personas?.find(row => row.id === studio.currentPlan.personaId)?.name ?? (studio.currentPlan.personaId === "ellie-brooks" ? "Ellie Brooks" : t(["Persona", "人设"]))}</button>
             <button type="button" onClick={() => setContextDialog("rules")}>{selectedRules.filter(rule => rule.dimension === "MKT").map(label).join(" / ") || t(["Market", "市场"])}</button>
             <button type="button" onClick={() => setContextDialog("settings")}>{t([`${studio.scriptCount} scripts`, `${studio.scriptCount} 条剧本`])}</button>
             <button type="button" onClick={() => setContextDialog("rules")}>{t([`Rules · ${selectedRules.length}`, `规则 · ${selectedRules.length}`])}</button>
@@ -427,7 +427,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
           <Card className={studioStyles.contextPanel}>
             <h2>{t(["Active context", "当前上下文"])}</h2>
             <div className={`${studioStyles.contextSettings} ${studioStyles.contextPanelScroll}`}>
-              <InternalVideoBatchSettings studio={studio} t={t} hidePersona={customer} />
+              <InternalVideoBatchSettings studio={studio} t={t} />
               <dl className={studioStyles.contextSummary}>
                 <div><dt>{t(["Market", "市场"])}</dt><dd>{selectedRules.filter(rule => rule.dimension === "MKT").map(label).join(" / ") || "—"}</dd></div>
                 {ruleLayers.map(item => {
@@ -471,7 +471,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         </div>
       </StudioDialog>}
       {contextDialog === "settings" && <StudioDialog title={t(["Batch settings", "人设与剧本条数"])} onClose={() => setContextDialog(undefined)}>
-        <InternalVideoBatchSettings studio={studio} t={t} hidePersona={customer} />
+        <InternalVideoBatchSettings studio={studio} t={t} />
       </StudioDialog>}
       {contextDialog === "references" && <InternalVideoReferences studio={studio} t={t} onClose={() => setContextDialog(undefined)} />}
       {contextDialog === "history" && <StudioDialog title={t(["Chat history", "对话历史"])} onClose={() => setContextDialog(undefined)}>
@@ -506,7 +506,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         setNotice(method === "DELETE" ? t(["Variable deleted.", "变量已删除。"]) : t(["Variable saved.", "变量已保存。"]));
         setEditor(null);
       }} />}
-    {confirmation && <ConfirmInternalVideoPlan customer={customer} plan={confirmation.plan} t={t} options={studio.options} busy={preparing}
+    {confirmation && <ConfirmInternalVideoPlan customer={customer && studio.options?.generationProvider !== "grok"} plan={confirmation.plan} t={t} options={studio.options} busy={preparing}
         error={planError ? t(preparationMessages[planError] ?? ["Could not submit generation. Try again.", "无法提交生成，请重试。"]) : undefined}
         variableLabel={variableLabel} onClose={() => { if (!preparing) setConfirmation(undefined); }}
         onConfirm={() => void prepareParameters()} />}

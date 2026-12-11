@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, ExternalLink, Play, Plus, TrendingUp, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useEffect, useId, useRef, useState } from "react";
+import { CustomerAccount } from "@/app/script-lab/customer-account";
 import { Card } from "@/components/ui/card";
 import type { LocalizedText } from "@/lib/script-lab-project";
 import { emptyTrendFeed, trendMarkets, trendSources, type TrendFeed, type TrendItem, type TrendSource } from "@/lib/script-lab-trends";
@@ -170,7 +171,7 @@ function SearchTrendList({ items, t }: { items: TrendItem[]; t: Translate }) {
   </section>;
 }
 
-export function TrendReferences({ customer, t }: { customer: boolean; t: Translate }) {
+export function TrendReferences({ customer, canManage, t }: { customer: boolean; canManage: boolean; t: Translate }) {
   const cacheKey = `script-lab:biceek:trends:v2:${customer ? "public" : "internal"}`;
   const cached = useGeneratorStorage(cacheKey);
   let feed = emptyTrendFeed;
@@ -189,30 +190,31 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
   const [deletingTopic, setDeletingTopic] = useState<string | null>(null);
   const [deleteFailed, setDeleteFailed] = useState(false);
   const [feedRefresh, setFeedRefresh] = useState(0);
-  const topicCacheKey = "script-lab:biceek:instagram-topics:internal";
+  const [loginPrompt, setLoginPrompt] = useState(0);
+  const topicCacheKey = `script-lab:biceek:instagram-topics:${customer ? "public" : "internal"}`;
+  const topicEndpoint = customer ? "/script-lab/instagram-topics" : "/ai-tools/script-lab/instagram-topics";
   const cachedTopics = useGeneratorStorage(topicCacheKey);
   let topics: string[] = ["bikecommuting"];
   if (cachedTopics) {
     try { topics = JSON.parse(cachedTopics) as string[]; } catch {}
   }
-  const useTopicFilter = !customer && source === "instagram";
+  const useTopicFilter = source === "instagram";
   const visibleTopic = topics.includes(activeTopic) ? activeTopic : topics[0];
 
   useEffect(() => {
-    if (customer) return;
     const controller = new AbortController();
-    void fetch("/ai-tools/script-lab/instagram-topics", { signal: controller.signal })
+    void fetch(topicEndpoint, { signal: controller.signal })
       .then(async response => {
         if (response.ok) writeGeneratorStorage(topicCacheKey, JSON.stringify((await response.json()).topics));
       })
       .catch(() => undefined);
     return () => controller.abort();
-  }, [customer]);
+  }, [topicCacheKey, topicEndpoint]);
 
   async function addTopic() {
     setTopicStatus("saving");
     try {
-      const response = await fetch("/ai-tools/script-lab/instagram-topics", {
+      const response = await fetch(topicEndpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ hashtag: newTopic }),
@@ -237,7 +239,7 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
     if (!savedTopic) return;
     setCollectionStatus("submitting");
     try {
-      const response = await fetch("/ai-tools/script-lab/instagram-topics", {
+      const response = await fetch(topicEndpoint, {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ hashtag: savedTopic }),
       });
@@ -251,7 +253,7 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
     setDeletingTopic(tag);
     setDeleteFailed(false);
     try {
-      const response = await fetch("/ai-tools/script-lab/instagram-topics", {
+      const response = await fetch(topicEndpoint, {
         method: "DELETE", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ hashtag: tag }),
       });
@@ -275,7 +277,7 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
     const controller = new AbortController();
     const interval = window.setInterval(async () => {
       try {
-        const response = await fetch(`/ai-tools/script-lab/instagram-topics?hashtag=${encodeURIComponent(savedTopic)}`,
+        const response = await fetch(`${topicEndpoint}?hashtag=${encodeURIComponent(savedTopic)}`,
           { signal: controller.signal });
         if (!response.ok) {
           if (response.status === 404) setCollectionStatus("failed");
@@ -287,7 +289,7 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
       } catch {}
     }, 3000);
     return () => { window.clearInterval(interval); controller.abort(); };
-  }, [savedTopic, collectionStatus]);
+  }, [savedTopic, collectionStatus, topicEndpoint]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -302,16 +304,15 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
     return () => controller.abort();
   }, [cacheKey, customer, feedRefresh]);
 
-  const instagramRange = feed.instagramHours === 720 ? t(["Last 30 days", "近 30 天"])
-    : feed.instagramHours === 168 ? t(["Last 7 days", "近 7 天"]) : t(["Hashtags", "话题库"]);
   const labels = {
     tiktok: t(["TikTok · Last 7 days", "TikTok · 近 7 天"]),
-    instagram: `Instagram · ${customer ? instagramRange : t(["Hashtags", "话题库"])}`,
+    instagram: `Instagram · ${t(["Hashtags", "话题库"])}`,
     google: t(["Google Trends · Last 24h", "Google Trends · 近 24 小时"]),
   };
   const items = feed.items.filter(item => item.source === source && (useTopicFilter ? item.hashtag === `#${visibleTopic}` : !market || item.market === market));
 
   return <div className={styles.feed}>
+    {customer && loginPrompt > 0 && <div hidden><CustomerAccount key={loginPrompt} email={null} autoOpen returnTo="/script-lab/trends" /></div>}
     <nav className={`${candidateStyles.scriptBatchList} ${styles.sourceTabs}`} aria-label={t(["Source", "来源"])}>
         {trendSources.map(key => <button type="button" key={key} aria-pressed={source === key}
           title={key === "instagram" ? t(["Last 7 days first, expanding to 30 days when needed", "优先近 7 天，素材不足时扩大到近 30 天"]) : undefined}
@@ -324,13 +325,13 @@ export function TrendReferences({ customer, t }: { customer: boolean; t: Transla
             <button type="button" className={styles.topicSelect} aria-pressed={visibleTopic === tag}
               onClick={() => setActiveTopic(tag)}>#{tag}</button>
             <button type="button" className={styles.deleteTopic} disabled={deletingTopic !== null}
-              aria-label={t([`Delete #${tag}`, `删除 #${tag}`])} onClick={() => void deleteTopic(tag)}>
+              aria-label={t([`Delete #${tag}`, `删除 #${tag}`])} onClick={() => canManage ? void deleteTopic(tag) : setLoginPrompt(current => current + 1)}>
               <X size={11} aria-hidden="true" />
             </button>
           </span>)}
           {deleteFailed && <span role="status">{t(["Could not delete the hashtag.", "暂时无法删除话题。"])}</span>}
           <button type="button" className={styles.addTopic} aria-label={t(["Add hashtag", "新增话题"])}
-            aria-expanded={addingTopic} onClick={() => { setAddingTopic(!addingTopic); setTopicStatus(null); }}>
+            aria-expanded={addingTopic} onClick={() => { if (!canManage) { setLoginPrompt(current => current + 1); return; } setAddingTopic(!addingTopic); setTopicStatus(null); }}>
             <Plus size={16} aria-hidden="true" />
           </button>
           {addingTopic && <form className={styles.topicForm} onSubmit={event => { event.preventDefault(); void addTopic(); }}>

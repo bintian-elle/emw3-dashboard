@@ -21,13 +21,13 @@ export function grokErrorMessage(error: unknown, t: (pair: LocalizedText) => str
   }
 }
 
-export async function waitForGrokJob(jobId: string, signal: AbortSignal): Promise<ScriptJobStatus> {
+export async function waitForGrokJob(jobId: string, signal: AbortSignal, customer = false): Promise<ScriptJobStatus> {
   const deadline = Date.now() + grokWaitLimit;
   for (;;) {
     signal.throwIfAborted();
     let next = deadline;
     try {
-      const response = await fetch(`/api/script-lab/jobs/${jobId}`, {
+      const response = await fetch(`${customer ? "/script-lab" : "/api/script-lab"}/jobs/${jobId}`, {
         cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(1, Math.min(10000, deadline - Date.now()))) ]),
       });
       if (response.status === 401 || response.status === 404) throw new Error("job_unavailable");
@@ -51,17 +51,17 @@ export async function waitForGrokJob(jobId: string, signal: AbortSignal): Promis
   }
 }
 
-export function useGrokJob(jobId: string | null) {
+export function useGrokJob(jobId: string | null, customer = false) {
   const [outcome, setOutcome] = useState<{ id: string; job?: ScriptJobStatus; issue?: string }>();
   useEffect(() => {
     if (!jobId) return;
     const controller = new AbortController();
-    void waitForGrokJob(jobId, controller.signal).then(job => {
+    void waitForGrokJob(jobId, controller.signal, customer).then(job => {
       if (!controller.signal.aborted) setOutcome({ id: jobId, job });
     }).catch((error: unknown) => {
       if (!controller.signal.aborted) setOutcome({ id: jobId, issue: error instanceof Error ? error.message : "unavailable" });
     });
     return () => controller.abort();
-  }, [jobId]);
+  }, [jobId, customer]);
   return outcome?.id === jobId ? outcome : undefined;
 }

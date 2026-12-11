@@ -1,11 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
-DO $$ BEGIN
-  IF current_database() <> 'emw3_script_lab_internal' THEN
-    RAISE EXCEPTION 'Grok jobs belong to the internal Script Lab database';
-  END IF;
-END $$;
+
 
 CREATE TABLE IF NOT EXISTS script_lab.script_jobs (
   id uuid PRIMARY KEY,

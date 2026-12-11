@@ -31,7 +31,7 @@ const sections = [
 export function ScriptLabShell({ publicView, children }: { publicView: boolean; children: ReactNode }) {
   const pathname = usePathname();
   const slug = pathname.split("/").filter(Boolean).at(-1) ?? "";
-  const section = slug === "rule-history" ? "rules" : scriptLabSectionFromSlug(slug, publicView);
+  const section = slug === "rule-history" ? "rules" : scriptLabSectionFromSlug(slug);
   const { language } = useSiteLanguage();
   const t = (pair: LocalizedText) => pair[language === "zh" ? 1 : 0];
   const [drawer, setDrawer] = useState(false);
@@ -45,7 +45,7 @@ export function ScriptLabShell({ publicView, children }: { publicView: boolean; 
         <select id={drawer ? "mobile-lab-project" : "lab-project"} value="biceek" disabled><option value="biceek">Biceek</option></select>
       </div>}
       <nav className={styles.nav} aria-label={t(["Script Lab workspace", "脚本工作区"])}>
-        {sections.filter(({ id }) => !publicView || id !== "persona").map(({ id, label, icon: Icon }) => (
+        {sections.map(({ id, label, icon: Icon }) => (
           <Link key={id} href={scriptLabSectionPath(id, publicView)} aria-current={section === id ? "page" : undefined} onNavigate={() => setDrawer(false)}>
             <Icon size={18} aria-hidden="true" />{t(label)}
           </Link>
@@ -102,10 +102,10 @@ export default function ScriptLabWorkbench({ project, publicView, canManageRules
     {section === "generator" && <ScriptGenerator customer={publicView} canManage={canManageRules} pending={projectLoading} selectionScope={selectionScope} t={t} />}
 
     {section === "examples" && <ExcellentExamples customer={publicView} canManage={canManageRules} t={t} />}
-    {section === "persona" && !publicView && <PersonaGenerator t={t} language={language} selectionScope={selectionScope} examples={personaExamples} />}
+    {section === "persona" && <PersonaGenerator customer={publicView} canManage={canManageRules} t={t} language={language} selectionScope={selectionScope} examples={personaExamples} />}
     {section === "rules" && <RuleLibrary customer={publicView} canManage={canManageRules} sourceUrl={ruleSourceUrl} t={t} />}
 
-    {section === "trends" && <TrendReferences customer={publicView} t={t} />}
+    {section === "trends" && <TrendReferences customer={publicView} canManage={canManageRules} t={t} />}
 
     {section === "results" && <Card className={styles.panel}><h2>{t(["No test results yet", "暂无测试结果"])}</h2><p className={styles.muted}>{t(["Published videos and their test results will appear here.", "这里将展示已发布的视频及其测试结果。"])}</p></Card>}
   </>;

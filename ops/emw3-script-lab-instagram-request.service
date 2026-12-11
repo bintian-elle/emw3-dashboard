@@ -6,5 +6,6 @@ After=network-online.target
 Type=oneshot
 User=ubuntu
 ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/collect-trends.py --requested-instagram
-TimeoutStartSec=2min
+ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/collect-trends.py --requested-instagram --customer
+TimeoutStartSec=4min
 UMask=0077

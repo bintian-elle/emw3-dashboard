@@ -14,10 +14,6 @@ type Props = {
 };
 
 export function ScriptLabProjectPage(props: Props) {
-  if (props.section === "trends") {
-    return <ScriptLabWorkbench section="trends" publicView={props.visibility === "public"} canManageRules={false} />;
-  }
-
   return <Suspense fallback={props.section === "generator"
     ? <ScriptLabWorkbench section="generator" publicView={props.visibility === "public"} canManageRules={false} projectLoading />
     : null}>
@@ -33,7 +29,7 @@ async function LoadedProjectPage({ visibility, section, customerProfile }: Props
     console.error("Script Lab project unavailable:", error instanceof Error ? error.name : "Unknown error");
     return undefined;
   });
-  const exampleRequest = section === "persona" && visibility === "internal" ? loadPersonaExamples().catch((error: unknown) => {
+  const exampleRequest = section === "persona" ? loadPersonaExamples(visibility).catch((error: unknown) => {
     console.error("Script Lab persona examples unavailable:", error instanceof Error ? error.name : "Unknown error");
     return undefined;
   }) : undefined;

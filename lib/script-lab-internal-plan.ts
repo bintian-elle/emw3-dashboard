@@ -23,7 +23,7 @@ function isScriptTrend(item: TrendItem): boolean {
 }
 
 export async function listInternalVideoReferences(visibility: ScriptLabVisibility = "internal") {
-  const [examples, feed, personas] = await Promise.all([listExamples(visibility), loadTrendFeed(visibility === "internal"), visibility === "internal" ? loadPersonaExamples() : []]);
+  const [examples, feed, personas] = await Promise.all([listExamples(visibility), loadTrendFeed(visibility === "internal"), loadPersonaExamples(visibility)]);
   return {
     personas: personas.map(({ id, profile }) => ({ id, name: profile.character.name })),
     examples: examples.filter(row => !row.video || row.video.analysis).map(row => ({
@@ -56,7 +56,7 @@ async function loadReferences(plan: Pick<VideoPlan, "exampleIds" | "trendIds">, 
 export async function prepareInternalVideoPlan(plan: VideoPlan, runId: string, visibility: ScriptLabVisibility = "internal") {
   const [project, library, references, persona] = await Promise.all([
     loadScriptLabProject(visibility), listScriptLabLibrary(visibility), loadReferences(plan, visibility),
-    visibility === "internal" && plan.personaId ? loadScriptPersona(plan.personaId) : undefined,
+    plan.personaId ? loadScriptPersona(plan.personaId, visibility) : undefined,
   ]);
   if (!project) return { error: "project_unavailable" } as const;
   if (!references) return { error: "reference_unavailable" } as const;
@@ -142,7 +142,7 @@ function invokePlanner(input: unknown, signal: AbortSignal) {
 async function prepareInternalVideoSuggestion(input: VideoPlan & { messages: VideoChatMessage[] }, visibility: ScriptLabVisibility) {
   const [library, project, references, persona] = await Promise.all([
     listScriptLabLibrary(visibility), loadScriptLabProject(visibility), loadReferences(input, visibility),
-    visibility === "internal" && input.personaId ? loadScriptPersona(input.personaId) : undefined,
+    input.personaId ? loadScriptPersona(input.personaId, visibility) : undefined,
   ]);
   if (!references) throw new Error("reference_unavailable");
   if (!project) throw new Error("project_unavailable");

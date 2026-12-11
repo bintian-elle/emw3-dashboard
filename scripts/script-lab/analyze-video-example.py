@@ -24,7 +24,11 @@ INSTAGRAM_CONFIG = Path.home() / "work/anc-data-tools/.local/secrets/instagram/b
 YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
-def database(sql, database_name="emw3_script_lab_internal"):
+WORKSPACE_DATABASE = "emw3_script_lab_internal"
+
+
+def database(sql, database_name=None):
+    database_name = database_name or WORKSPACE_DATABASE
     command = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", database_name]
     output = subprocess.run(command, input=sql, text=True, capture_output=True, check=True, timeout=15).stdout
     return [json.loads(line) for line in output.splitlines() if line.strip()]
@@ -359,7 +363,7 @@ def process(job):
     detail = {}
     error = "video_unavailable"
     with ThreadPoolExecutor(max_workers=2) as tasks, tempfile.TemporaryDirectory(prefix="script-lab-example-") as temp:
-        metrics = tasks.submit(google_performance, video_id) if platform == "youtube" else None
+        metrics = tasks.submit(google_performance, video_id) if platform == "youtube" and WORKSPACE_DATABASE == "emw3_script_lab_internal" else None
         metadata = tasks.submit(fetch_metadata, video_id) if platform == "youtube" else None
         folder = Path(temp)
         title = None
@@ -369,7 +373,7 @@ def process(job):
                 trend = cached_trend(source)
             except (OSError, ValueError, subprocess.SubprocessError):
                 trend = {}
-            if platform == "instagram":
+            if platform == "instagram" and WORKSPACE_DATABASE == "emw3_script_lab_internal":
                 trend = {**trend, **instagram_owned_video(source)}
             url = verified_media_url(trend)
             if url:
@@ -391,7 +395,10 @@ def process(job):
                 error = None
             else:
                 if platform == "youtube":
-                    media = saved_media(video_id)
+                    if WORKSPACE_DATABASE == "emw3_script_lab":
+                        media = public_post_media(source, folder)
+                    else:
+                        media = saved_media(video_id)
                     if not media and youtube_requires_login(video_id):
                         return completed_detail(detail, metadata, metrics, "youtube_login_required")
                     duration, frames = sample_file(media, folder) if media else browser_frames(video_id, folder)
@@ -413,7 +420,7 @@ def process(job):
                         title = json.loads(info.read_text()).get("title")
                 image = contact_sheet(frames, folder)
                 error = "analysis_failed"
-                detail["analysis"] = analyze(image, duration, biceek_rules(), transcript(video_id) if platform == "youtube" else "", folder)
+                detail["analysis"] = analyze(image, duration, biceek_rules(), transcript(video_id) if platform == "youtube" and WORKSPACE_DATABASE == "emw3_script_lab_internal" else "", folder)
                 error = None
         except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as exc:
             print(f"{video_id}: {error} ({type(exc).__name__})", flush=True)
@@ -432,9 +439,13 @@ def completed_detail(detail, metadata, metrics, error, title=None):
 
 
 def main():
+    global WORKSPACE_DATABASE
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", help="Verify one canonical link or YouTube ID without writing results")
+    parser.add_argument("--customer", action="store_true")
     args = parser.parse_args()
+    if args.customer:
+        WORKSPACE_DATABASE = "emw3_script_lab"
     if args.check and args.check.startswith("https://"):
         source = source_from_url(args.check)
         job = {"id": source["key"], "video": {"source": source}}

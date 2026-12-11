@@ -7,9 +7,7 @@ import { queryScriptLabFor } from "./script-lab-store";
 import { scriptStoryboardEntries } from "./script-lab-video-job-store";
 
 export function listExamples(visibility: "public" | "internal", localTimeout?: number) {
-  const details = visibility === "internal"
-    ? "v.details || jsonb_build_object('analysisStatus', CASE WHEN v.analysis_status='grok_pending' THEN 'running' ELSE v.analysis_status END, 'analysisError', v.analysis_error)"
-    : "v.details";
+  const details = "v.details || jsonb_build_object('analysisStatus', CASE WHEN v.analysis_status='grok_pending' THEN 'running' ELSE v.analysis_status END, 'analysisError', v.analysis_error)";
   return queryScriptLabFor<{ batch_id: string; script_id: string; title: [string, string]; saved_at: string; video: VideoExample | null; manual: ManualExample | null }>(visibility,
     `SELECT substr(e.batch_id,9) AS batch_id, e.script_id, coalesce(v.details->'title', e.note::jsonb->'title', e.note::jsonb) AS title, e.reviewed_at AS saved_at, ${details} AS video, e.note::jsonb->'manual' AS manual
      FROM (SELECT DISTINCT ON (batch_id,script_id) * FROM script_lab.script_reviews
@@ -39,9 +37,9 @@ export async function resolveVideoExampleLink(url: string) {
   return null;
 }
 
-export async function submitVideoExample(source: VideoExampleSource, email: string) {
-  await queryScriptLabFor("internal", "SELECT script_lab.submit_video_example($1, $2::jsonb, $3)", [source.key, JSON.stringify(source), email]);
-  return (await listExamples("internal")).find(example => example.batch_id === googleVideoExampleBatch && example.script_id === source.key);
+export async function submitVideoExample(source: VideoExampleSource, email: string, visibility: "public" | "internal") {
+  await queryScriptLabFor(visibility, "SELECT script_lab.submit_video_example($1, $2::jsonb, $3)", [source.key, JSON.stringify(source), email]);
+  return (await listExamples(visibility)).find(example => example.batch_id === googleVideoExampleBatch && example.script_id === source.key);
 }
 
 export function saveExamples(batch: string, entries: object[], saved: boolean, actor: { scope: string; email: string }, visibility: "public" | "internal") {

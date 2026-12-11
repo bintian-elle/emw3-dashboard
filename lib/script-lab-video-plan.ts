@@ -6,7 +6,7 @@ export type VideoChatAttachment = { name: string; content: string };
 export const videoChatUpload = { maxFiles: 3, maxCharacters: 4000, maxBytes: 16000, accept: ".txt,.md,.csv,.json" };
 export type VideoChatMessage = { role: "user" | "assistant"; text: string; attachments?: VideoChatAttachment[] };
 export type VideoReferenceOption = { id: string; title: string; detail: string; source: "example" | TrendSource };
-export type VideoReferenceOptions = { examples: VideoReferenceOption[]; trends: VideoReferenceOption[]; personas?: { id: string; name: string }[] };
+export type VideoReferenceOptions = { examples: VideoReferenceOption[]; trends: VideoReferenceOption[]; personas?: { id: string; name: string }[]; generationProvider?: "chatgpt" | "grok" };
 
 export const maxPlannedScripts = 1000;
 export const maxDirectionCount = maxPlannedScripts;

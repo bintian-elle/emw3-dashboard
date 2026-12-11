@@ -134,7 +134,7 @@ export function ExcellentExamples({ customer, canManage, t }: { customer: boolea
     const timeout = setTimeout(() => setNotice(undefined), notice.status === "error" ? 5000 : 2800);
     return () => clearTimeout(timeout);
   }, [notice]);
-  const { examples, failed, key } = useExamples(customer, refresh, true, !customer);
+  const { examples, failed, key } = useExamples(customer, refresh, true, true);
   const [selection, setSelection] = useState<Example>();
   const [loginPrompt, setLoginPrompt] = useState(0);
   const [intakeOpen, setIntakeOpen] = useState(false);
@@ -166,7 +166,7 @@ export function ExcellentExamples({ customer, canManage, t }: { customer: boolea
     : loaded?.storyboards?.find(item => item.script_id === script.id)?.storyboard);
 
   async function submitVideo(url: string, turnId?: string) {
-    if (customer || !canManage || submitting) return;
+    if (!canManage || submitting) return;
     setSubmitError("");
     const invalidLink = t(["Enter a YouTube, TikTok, TikTok Top Ads, or Instagram video link.", "请输入 YouTube、TikTok、TikTok Top Ads 或 Instagram 的视频链接。"]);
     if (!parseVideoExampleLink(url) && !tiktokShortLink(url)) {
@@ -177,7 +177,7 @@ export function ExcellentExamples({ customer, canManage, t }: { customer: boolea
     const controller = new AbortController();
     taskController.current = controller;
     try {
-      const response = await fetch(endpoint(false), {
+      const response = await fetch(endpoint(customer), {
         method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store", signal: controller.signal,
         body: JSON.stringify({ action: "submit_video_example", url }),
       });
@@ -211,7 +211,7 @@ export function ExcellentExamples({ customer, canManage, t }: { customer: boolea
     const controller = new AbortController();
     taskController.current = controller;
     try {
-      const response = await fetch(endpoint(false), {
+      const response = await fetch(endpoint(customer), {
         method: "POST", headers: { "Content-Type": "application/json" }, signal: controller.signal,
         body: JSON.stringify({ action, ...payload }),
       });
@@ -275,7 +275,12 @@ ${file.content}`).join("\n\n")}` : text.trim();
       {notice.status === "error" ? <CircleAlert size={17} aria-hidden="true" /> : <CircleCheck size={17} aria-hidden="true" />}
       {exampleStatusText(notice.status, t)}
     </div>}
-    {!customer && canManage && <Dialog.Root open={intakeOpen} onOpenChange={open => {
+    {customer && !canManage && <div className={studioStyles.exampleTools}>
+      <Button variant="primary" leadingIcon={Sparkles} onClick={() => setLoginPrompt(value => value + 1)}>
+        {t(["AI Smart Intake", "AI 智能录入"])}
+      </Button>
+    </div>}
+    {canManage && <Dialog.Root open={intakeOpen} onOpenChange={open => {
       if (submitting && !open) return;
       if (open) setSubmitError("");
       setIntakeOpen(open);
@@ -370,14 +375,14 @@ ${file.content}`).join("\n\n")}` : text.trim();
         <h2>{t(selected.title)}</h2>
         <ExampleActions batch={selected.batch_id} ids={[selected.script_id]} customer={customer}
           canManage={canManage} signIn={() => setLoginPrompt(value => value + 1)}
-          onResult={customer ? undefined : status => setNotice({ status })} t={t} />
+          onResult={status => setNotice({ status })} t={t} />
       </div>
       {selected.manual ? <div className={styles.storyboardSections}>
         {manualFields.filter(([name]) => selected.manual?.[name]).map(([name, en, zh]) => <section key={name}>
           <h3>{t([en, zh])}</h3><p className={studioStyles.manualCopy}>{selected.manual?.[name]}</p>
         </section>)}
-      </div> : selected.video ? <VideoExampleDetail video={selected.video} internal={!customer} t={t}
-        onRetry={canManage && !customer ? url => void submitVideo(url) : undefined} submitting={submitting} /> : script ? <div className={styles.storyboardSections}>
+      </div> : selected.video ? <VideoExampleDetail video={selected.video} internal t={t}
+        onRetry={canManage ? url => void submitVideo(url) : undefined} submitting={submitting} /> : script ? <div className={styles.storyboardSections}>
         <section><h3>{t(["Combination elements", "组合元素"])}</h3>
           <p>{script.combination.map(value => t(value.label)).join(" × ")}</p>
         </section>

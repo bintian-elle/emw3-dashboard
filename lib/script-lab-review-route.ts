@@ -79,10 +79,10 @@ export async function postReview(request: NextRequest, visibility: Visibility) {
   try {
     const actor = await actorFor(request, visibility);
     if (!actor) return reply({ error: "forbidden" }, 403);
-    if (visibility === "internal" && body.action === "recommend_examples") {
+    if (body.action === "recommend_examples") {
       const message = typeof body.message === "string" ? body.message.trim() : "";
       if (!message || message.length > 16000) return reply({ error: "invalid_request" }, 400);
-      const { draft, recommendations } = await recommendExamples(message, request.signal);
+      const { draft, recommendations } = await recommendExamples(message, request.signal, visibility);
       if (!draft) return reply({ recommendations });
       request.signal.throwIfAborted();
       const revision = createHash("sha256").update(JSON.stringify(draft)).digest("hex");
@@ -90,11 +90,11 @@ export async function postReview(request: NextRequest, visibility: Visibility) {
       const title = [draft.title, draft.title];
       const saved = await saveExamples(`example:${manualExampleBatch}`, [{
         script_id: scriptId, script_revision: revision, note: JSON.stringify({ title, manual: draft }),
-      }], true, actor, "internal");
+      }], true, actor, visibility);
       return saved.length ? reply({ example: { batch_id: manualExampleBatch, script_id: scriptId, title, manual: draft } }, 201)
         : reply({ error: "unavailable" }, 503);
     }
-    if (visibility === "internal" && body.action === "confirm_recommended_examples") {
+    if (body.action === "confirm_recommended_examples") {
       const entries = body.entries;
       if (!Array.isArray(entries) || !entries.length || entries.length > 6 ||
         !entries.every(entry => entry && typeof entry.batch_id === "string" && videoIdPattern.test(entry.batch_id) &&
@@ -102,15 +102,14 @@ export async function postReview(request: NextRequest, visibility: Visibility) {
         new Set(entries.map(entry => `${entry.batch_id}:${entry.script_id}`)).size !== entries.length) {
         return reply({ error: "invalid_request" }, 400);
       }
-      const saved = await confirmRecommendedExamples(entries, actor);
+      const saved = await confirmRecommendedExamples(entries, actor, visibility);
       return saved.length === entries.length ? reply({ saved: true }) : reply({ error: "version_changed" }, 409);
     }
     if (body.action === "submit_video_example") {
-      if (visibility !== "internal") return reply({ error: "forbidden" }, 403);
       const source = typeof body.url === "string" && body.url.length <= 2048
         ? await resolveVideoExampleLink(body.url).catch(() => null) : null;
       if (!source) return reply({ error: "invalid_video_url" }, 400);
-      const example = await submitVideoExample(source, actor.email);
+      const example = await submitVideoExample(source, actor.email, visibility);
       return example ? reply({ example }, 202) : reply({ error: "unavailable" }, 503);
     }
     if (body.action === "receive_compliance") {
@@ -121,7 +120,7 @@ export async function postReview(request: NextRequest, visibility: Visibility) {
     }
     if (body.action === "save_example" || body.action === "remove_example") {
       const batchId = body.batch_id;
-      if ((batchId === googleVideoExampleBatch || (visibility === "internal" && batchId === manualExampleBatch)) && body.action === "remove_example") {
+      if ((batchId === googleVideoExampleBatch || batchId === manualExampleBatch) && body.action === "remove_example") {
         const ids = Array.isArray(body.script_ids) ? body.script_ids : [body.script_id];
         const examples = (await listExamples(visibility)).filter(example =>
           example.batch_id === batchId && ids.includes(example.script_id));

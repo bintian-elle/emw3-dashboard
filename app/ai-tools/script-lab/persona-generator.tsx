@@ -3,6 +3,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Check, ChevronDown, Copy, Download, ImagePlus, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { Tabs } from "radix-ui";
+import { CustomerAccount } from "@/app/script-lab/customer-account";
 import { Button } from "@/components/base/buttons/button";
 import { Card } from "@/components/ui/card";
 import { isGeneratedPersona, isPersonaProfile, isStructuredPersona, maxPersonaSettingRows, personaSettingGroups, personaShootFields, personaStoryFields, personaUpload,
@@ -112,12 +113,15 @@ const messages: Record<string, LocalizedText> = {
   save_unavailable: ["Could not save this persona. Try again.", "暂时无法保存人设，请重试。"],
 };
 
-export function PersonaGenerator({ t, language, selectionScope, examples }: {
+export function PersonaGenerator({ t, language, selectionScope, examples, customer, canManage }: {
+  customer: boolean; canManage: boolean;
   t: Translate;
   language: SiteLanguage;
   selectionScope: string;
   examples?: PersonaRecord[];
 }) {
+  const [loginPrompt, setLoginPrompt] = useState(0);
+  const personaEndpoint = customer ? "/script-lab/persona" : "/ai-tools/script-lab/persona";
   const fieldId = useId();
   const picker = useRef<HTMLInputElement>(null);
   const jsonBox = useRef<HTMLTextAreaElement>(null);
@@ -127,7 +131,7 @@ export function PersonaGenerator({ t, language, selectionScope, examples }: {
   const [refs, setRefs] = useState<Reference[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
-  const storageKey = `script-lab:internal:personas:v1:${selectionScope}`;
+  const storageKey = `script-lab:internal:personas:v1:${customer ? "public:" : ""}${selectionScope}`;
   const teamStorageKey = `${storageKey}:team`;
   const snapshot = useGeneratorStorage(storageKey);
   const teamSnapshot = useGeneratorStorage(teamStorageKey);
@@ -206,6 +210,7 @@ export function PersonaGenerator({ t, language, selectionScope, examples }: {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canManage) { setLoginPrompt(value => value + 1); return; }
     if (running || edit || (!refs.length && !notes.trim())) return;
     setRunning(true);
     setIssue("");
@@ -219,7 +224,7 @@ export function PersonaGenerator({ t, language, selectionScope, examples }: {
     form.set("notes", notes.trim());
     form.set("language", language);
     try {
-      const response = await fetch("/ai-tools/script-lab/persona", {
+      const response = await fetch(personaEndpoint, {
         method: "POST", body: form, signal: request.signal, cache: "no-store",
       });
       const payload = await response.json();
@@ -268,7 +273,7 @@ export function PersonaGenerator({ t, language, selectionScope, examples }: {
     setSaving(true);
     try {
       if (selected.revision) {
-        const response = await fetch("/ai-tools/script-lab/persona", {
+        const response = await fetch(personaEndpoint, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id: selected.id, revision: selected.revision, profile }),
         });
@@ -313,6 +318,7 @@ export function PersonaGenerator({ t, language, selectionScope, examples }: {
     setSelectedId(id);
     setCopyStatus("idle");
   }}>
+    {customer && loginPrompt > 0 && <div hidden><CustomerAccount key={loginPrompt} email={null} autoOpen returnTo="/script-lab/persona-generator" /></div>}
     <Tabs.List className={`${workbenchStyles.scriptNames} ${styles.personaTabs}`} aria-label={t(["Persona management", "人设管理"])}>
       {records.map(({ id, profile }) => <Tabs.Trigger key={id} value={id} disabled={Boolean(edit) && activeTab !== id}>
         <strong className={styles.characterName}>{profile.character.name}</strong>
@@ -382,7 +388,7 @@ export function PersonaGenerator({ t, language, selectionScope, examples }: {
       <Card className={`${styles.panel} ${workbenchStyles.candidateTabPanel}`}>
         <div className={styles.heading}>
           <h2>{t(["01｜Character profile", "01｜人物设定"])}</h2>
-          {result && !edit && <Button variant="secondary" size="small" leadingIcon={Pencil} disabled={running} onClick={startEdit}>
+          {result && !edit && <Button variant="secondary" size="small" leadingIcon={Pencil} disabled={running} onClick={() => canManage ? startEdit() : setLoginPrompt(value => value + 1)}>
             {t(["Edit character", "编辑人设"])}
           </Button>}
         </div>

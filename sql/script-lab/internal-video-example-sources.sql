@@ -1,13 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 
-DO $$
-BEGIN
-  IF current_database() <> 'emw3_script_lab_internal' THEN
-    RAISE EXCEPTION 'Video example imports belong to the internal Script Lab database';
-  END IF;
-END;
-$$;
+
 
 ALTER TABLE script_lab.video_examples DROP CONSTRAINT IF EXISTS video_examples_video_id_check;
 ALTER TABLE script_lab.video_examples ADD CONSTRAINT video_examples_video_id_check CHECK (
@@ -46,7 +40,7 @@ BEGIN
     INSERT INTO script_lab.script_reviews
       (project_slug, batch_id, script_id, script_revision, decision, note, actor_scope, actor_email)
     VALUES ('biceek', 'example:biceek-google-video', source_id, encode(sha256(convert_to(source_id,'UTF8')), 'hex'),
-      'approved', case_title::text, 'internal', submitted_by);
+      'approved', case_title::text, CASE WHEN current_database() = 'emw3_script_lab' THEN 'customer' ELSE 'internal' END, submitted_by);
   END IF;
 END;
 $$;
