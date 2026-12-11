@@ -1,7 +1,7 @@
 import "server-only";
 
 import { queryScriptLabFor } from "./script-lab-store";
-import type { VideoBatch, VideoJob, VideoMode } from "./script-lab-video-jobs";
+import type { VideoBatch, VideoHistoryEntry, VideoJob, VideoMode } from "./script-lab-video-jobs";
 
 type Visibility = "public" | "internal";
 type RequestPayload = { project_id: string; run_id: string; batch_id: string; mode: VideoMode; output_count: number };
@@ -57,6 +57,16 @@ export function listVideoJobs(visibility: Visibility, email?: string) {
       WHERE p.slug='biceek' ${visible(visibility)}
       ORDER BY (j.status IN ('queued','running','grok_pending')) DESC, j.submitted_at DESC LIMIT 100`,
     [email ?? ""],
+  );
+}
+
+export function listVideoHistory(visibility: Visibility, email: string) {
+  return queryScriptLabFor<VideoHistoryEntry>(visibility,
+    `SELECT j.id, j.batch_id, j.submitted_at, CASE WHEN j.status='grok_pending' THEN 'running' ELSE j.status END AS status,
+        coalesce(jsonb_array_length(j.result->'scripts'), 0) AS generated_count, j.result->'scripts'->0->>'id' AS first_script_id
+      FROM script_lab.video_jobs j JOIN script_lab.projects p ON p.slug=j.project_slug
+      WHERE p.slug='biceek' ${visible(visibility)} AND j.mode='script' AND lower(j.requested_by)=lower($1)
+      ORDER BY j.submitted_at DESC, j.id DESC LIMIT 100`, [email],
   );
 }
 

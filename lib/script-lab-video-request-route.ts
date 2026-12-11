@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLocalScriptLabHost } from "./script-lab-host";
 import { getVideoActor } from "./script-lab-video-actor";
-import { cancelVideoJob, enqueueVideoJob, listVideoJobs, loadVideoBatch, loadVideoJob } from "./script-lab-video-job-store";
+import { cancelVideoJob, enqueueVideoJob, listVideoHistory, listVideoJobs, loadVideoBatch, loadVideoJob } from "./script-lab-video-job-store";
 import { videoIdPattern } from "./script-lab-video-jobs";
 import { prepareScriptLabVideoRequest } from "./script-lab-video-request";
 import { prepareInternalVideoPlan } from "./script-lab-internal-plan";
@@ -79,11 +79,13 @@ export async function readVideoRequest(request: NextRequest, visibility: "public
   try {
     const params = request.nextUrl.searchParams;
     const controls = params.get("controls") === "1";
-    const actor = visibility === "internal" || controls
+    const history = params.get("history") === "1";
+    const actor = visibility === "internal" || controls || history
       ? await getVideoActor(visibility, request.headers.get("host") ?? "") : null;
     if (visibility === "internal" && !actor) {
       return reply({ error: "forbidden" }, 403);
     }
+    if (history) return actor ? reply({ history: await listVideoHistory(visibility, actor.email) }) : reply({ error: "forbidden" }, 403);
     const batchId = params.get("batch");
     const jobId = params.get("job");
     const id = batchId ?? jobId;

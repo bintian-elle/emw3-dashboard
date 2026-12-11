@@ -15,7 +15,7 @@ import { newVariable, RuleEditor, type RuleEditorInput } from "./rule-editor";
 import { scriptLabSectionPath } from "@/lib/script-lab-navigation";
 import type { VideoJob } from "@/lib/script-lab-video-jobs";
 import { VideoJobProgress } from "./video-job-progress";
-import { useVideoJobs, videoEndpoint } from "./use-video-jobs";
+import { useVideoHistory, useVideoJobs, videoEndpoint } from "./use-video-jobs";
 import { useGeneratorSelection, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import { ConfirmInternalVideoPlan, InternalVideoBatchSettings, InternalVideoChat, InternalVideoReferences, VideoReferenceTitle, StudioDialog, useInternalVideoStudio } from "./internal-video-studio";
 import { parsePlan, type VideoPlan } from "@/lib/script-lab-video-plan";
@@ -29,6 +29,11 @@ const referenceVariableConnections: CascadeSegment[] = [
   { from: '[data-connection="layer"][aria-pressed="true"]', to: '[data-connection="dimensions"]', toOffset: 44 },
   { from: '[data-connection="dimension"][aria-pressed="true"]', to: '[data-connection="picker"]', toOffset: 44 },
 ];
+
+const historyStatuses: Record<VideoJob["status"], LocalizedText> = {
+  queued: ["Queued", "排队中"], running: ["Generating", "生成中"], completed: ["Completed", "已完成"],
+  failed: ["Failed", "生成失败"], cancelled: ["Cancelled", "已取消"],
+};
 
 type Translate = (pair: LocalizedText) => string;
 
@@ -84,6 +89,11 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const cascadeRef = useRef<HTMLDivElement>(null);
   const [contextOpen, setContextOpen] = useState(true);
   const [contextDialog, setContextDialog] = useState<"settings" | "rules" | "references" | "history">();
+  const batchHistory = useVideoHistory(customer, canManage ? selectionScope : undefined, contextDialog === "history");
+  const formatHistoryTime = (value: string) => new Date(value).toLocaleString(t(["en", "zh"]), {
+    timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
   const [layer, setLayer] = useState<RuleLayer>("strategy");
   const [mobileStep, setMobileStep] = useState<"layers" | "dimensions" | "variables">("layers");
   const [dimension, setDimension] = useState<RuleDimension>("MKT");
@@ -205,7 +215,9 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
       });
       const result = await response.json() as { error?: string; job?: VideoJob; jobId?: string; excluded_count?: number };
       if (response.ok && (result.job || result.jobId)) {
-        if (confirmation) { adoptPlan(confirmation.plan); setConfirmation(undefined); }
+        studio.archiveConversation(confirmation.plan, result.job?.id ?? result.jobId);
+        adoptPlan(confirmation.plan);
+        setConfirmation(undefined);
         setSubmitted(result.job);
         writeGeneratorStorage(grokKey, result.jobId ?? "");
         writeGeneratorStorage(jobKey, result.job?.id ?? result.jobId!);
@@ -481,13 +493,39 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         <InternalVideoBatchSettings studio={studio} t={t} />
       </StudioDialog>}
       {contextDialog === "references" && <InternalVideoReferences studio={studio} t={t} onClose={() => setContextDialog(undefined)} />}
-      {contextDialog === "history" && <StudioDialog title={t(["Chat history", "对话历史"])} onClose={() => setContextDialog(undefined)}>
-        {!studio.history.length && <p>{t(["No archived conversations yet.", "暂无已归档对话。"])}</p>}
-        <ul className={studioStyles.historyList}>{studio.history.map(entry => <li key={entry.id}>
-          <button type="button" disabled={studio.thinking || preparing || inProgress} onClick={() => {
-            adoptPlan(studio.restoreConversation(entry), true); setContextDialog(undefined);
-          }}><strong>{entry.messages[0]?.text}</strong><time dateTime={entry.at}>{new Date(entry.at).toLocaleString(t(["en", "zh"]))}</time></button>
-        </li>)}</ul>
+      {contextDialog === "history" && <StudioDialog title={t(["History", "历史记录"])} onClose={() => setContextDialog(undefined)}>
+        <section aria-label={t(["Conversations", "对话历史"])}>
+          <h3>{t(["Conversations", "对话历史"])}</h3>
+          {!studio.history.some(entry => entry.messages.length) && <p>{t(["No archived conversations in this browser.", "此浏览器暂无已归档的对话。"])}</p>}
+          <ul className={studioStyles.historyList}>{studio.history.filter(entry => entry.messages.length).map(entry => <li key={entry.id}>
+            <button type="button" disabled={studio.thinking || preparing || inProgress} onClick={() => {
+              adoptPlan(studio.restoreConversation(entry), true);
+              setChatVersion(version => version + 1);
+              setContextDialog(undefined);
+            }}><strong>{entry.messages[0]?.text || entry.plan.directions[0]?.title || t(["Script batch", "剧本批次"])}</strong>
+              <time dateTime={entry.at}>{formatHistoryTime(entry.at)}</time></button>
+          </li>)}</ul>
+        </section>
+        {canManage && <section className={studioStyles.batchHistory} aria-label={t(["Generated batches", "生成批次"])}>
+          <h3>{t(["Generated batches", "生成批次"])}</h3>
+          {!batchHistory.entries && <p role="status">{batchHistory.failed
+            ? t(["Could not load generated batches.", "暂时无法读取生成批次。"])
+            : t(["Loading generated batches…", "正在读取生成批次…"])}</p>}
+          {batchHistory.entries?.length === 0 && <p>{t(["No generation batches yet.", "这个账号暂无生成批次。"])}</p>}
+          <ul className={studioStyles.historyList}>{batchHistory.entries?.map(entry => <li key={entry.id}>
+            {entry.status === "completed" && entry.generated_count > 0
+              ? <Link href={`${scriptLabSectionPath("candidates", customer)}?${new URLSearchParams({
+                batch: entry.batch_id, ...(entry.first_script_id ? { script: entry.first_script_id } : {}),
+              })}`} onNavigate={() => setContextDialog(undefined)}>
+                <strong>{t([`View ${entry.generated_count} generated scripts`, `查看已生成的 ${entry.generated_count} 条剧本`])}</strong>
+                <time dateTime={entry.submitted_at}>{formatHistoryTime(entry.submitted_at)}</time>
+              </Link>
+              : <div className={studioStyles.historyBatchStatus}>
+                <strong>{t(historyStatuses[entry.status] ?? ["Unknown status", "状态未知"])}</strong>
+                <time dateTime={entry.submitted_at}>{formatHistoryTime(entry.submitted_at)}</time>
+              </div>}
+          </li>)}</ul>
+        </section>}
       </StudioDialog>}
     {!canManage && loginPrompt > 0 && <div hidden>
       <CustomerAccount key={loginPrompt} email={null} autoOpen returnTo="/script-lab/generator" />

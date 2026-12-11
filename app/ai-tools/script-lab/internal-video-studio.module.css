@@ -155,7 +155,8 @@
 .wideDialog { width: min(calc(100% - 2rem), 74rem); }
 .referenceSearch { width: 100%; margin-block: .75rem .15rem; padding: .5rem; border: 1px solid var(--color-border-button-default); border-radius: .5rem; }
 .historyList { display: grid; gap: .5rem; margin-block-start: .65rem; }
-.historyList button { display: grid; gap: .2rem; text-align: start; width: 100%; padding: .55rem; border: 1px solid var(--color-border-button-default); border-radius: .5rem; overflow-wrap: anywhere; }
+.historyList :is(button, a, .historyBatchStatus) { display: grid; gap: .2rem; text-align: start; width: 100%; padding: .55rem; border: 1px solid var(--color-border-button-default); border-radius: .5rem; overflow-wrap: anywhere; }
+.batchHistory { margin-block-start: 1rem; }
 .historyList time { font-size: .75rem; color: var(--color-text-secondary); }
 @container script-lab-workspace (width < 31rem) {
   .chatHeading { flex-wrap: wrap; }

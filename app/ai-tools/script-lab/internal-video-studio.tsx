@@ -12,13 +12,13 @@ import {
   type VideoChatMessage, type VideoDirection, type VideoPlan, type VideoReferenceOptions, type VideoReferenceOption,
 } from "@/lib/script-lab-video-plan";
 import { parseStored } from "./use-video-jobs";
-import { useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
+import { readGeneratorStorage, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import buttons from "./rules.module.css";
 import styles from "./internal-video-studio.module.css";
 
 type Translate = (value: LocalizedText) => string;
 type Selections = { exampleIds: string[]; trendIds: string[] };
-type ArchivedChat = { id: string; at: string; messages: VideoChatMessage[]; plan: VideoPlan };
+type ArchivedChat = { id: string; at: string; messages: VideoChatMessage[]; plan: VideoPlan; jobId?: string };
 type StudioDraft = Omit<VideoPlan, "ruleIds" | "personaId"> & { personaId?: string | null; customReferences?: (keyof Selections)[] };
 const noReferences: Selections = { exampleIds: [], trendIds: [] };
 const defaultPersona = { id: "ellie-brooks", name: "Ellie Brooks" };
@@ -64,12 +64,19 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
   const messages = parseStored<VideoChatMessage[]>(useGeneratorStorage(messageKey)) ?? [];
   const history = parseStored<ArchivedChat[]>(useGeneratorStorage(historyKey)) ?? [];
   const setMessages = (next: VideoChatMessage[]) => writeGeneratorStorage(messageKey, JSON.stringify(next));
-  function archiveConversation() {
-    if (!messages.length) return;
+  const conversationKey = `${storageKey}:conversation-id`;
+
+  function archiveConversation(plan = currentPlan, jobId?: string) {
+    const transcript = parseStored<VideoChatMessage[]>(readGeneratorStorage(messageKey)) ?? [];
+    if (!transcript.length) return;
     const at = new Date().toISOString();
-    writeGeneratorStorage(historyKey, JSON.stringify([
-      { id: globalThis.crypto?.randomUUID?.() ?? at, at, messages, plan: currentPlan }, ...history,
-    ].slice(0, 25)));
+    const id = readGeneratorStorage(conversationKey) || globalThis.crypto?.randomUUID?.() || at;
+    const archived = parseStored<ArchivedChat[]>(readGeneratorStorage(historyKey)) ?? [];
+    const previous = archived.find(entry => entry.id === id);
+    const entry = { id, at: previous?.at ?? at, messages: transcript, plan: jobId ? plan : previous?.jobId ? previous.plan : plan,
+      jobId: jobId ?? previous?.jobId };
+    writeGeneratorStorage(historyKey, JSON.stringify([entry, ...archived.filter(row => row.id !== id)].slice(0, 25)));
+    writeGeneratorStorage(conversationKey, id);
   }
   const [suggestion, setSuggestion] = useState<VideoPlan>();
   const [thinking, setThinking] = useState(false);
@@ -181,13 +188,14 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
       const ids = new Set(options?.trends.filter(option => option.source === source).map(option => option.id));
       setReferences("trendIds", enabled ? [...new Set([...trendIds, ...ids])] : trendIds.filter(id => !ids.has(id)));
     },
-    messages, thinking, chatError, talk, suggestionPlan, history,
+    messages, thinking, chatError, talk, suggestionPlan, history, archiveConversation,
     newConversation() {
       chatController.current?.abort();
       chatController.current = null;
       setThinking(false);
       archiveConversation();
       setMessages([]);
+      writeGeneratorStorage(conversationKey, "");
       save({ ...currentPlan, directions: [defaultDirection] });
       setInvalidCount(undefined);
       setSuggestion(undefined);
@@ -196,6 +204,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
     restoreConversation(entry: ArchivedChat) {
       archiveConversation();
       setMessages(entry.messages);
+      writeGeneratorStorage(conversationKey, entry.id);
       setChatError("");
       return entry.plan;
     },

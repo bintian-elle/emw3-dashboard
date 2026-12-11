@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
-import type { VideoBatch, VideoJob } from "@/lib/script-lab-video-jobs";
+import type { VideoBatch, VideoHistoryEntry, VideoJob } from "@/lib/script-lab-video-jobs";
 
 export function videoEndpoint(customer: boolean) {
   return customer ? "/script-lab/prepare" : "/ai-tools/script-lab/prepare";
@@ -39,6 +39,30 @@ export function useVideoJobs(customer: boolean, active = true, controlScope?: st
     return () => { controller.abort(); clearTimeout(timer); };
   }, [endpoint, active, key, controlScope, customer, trackedJobId, background]);
   return jobs;
+}
+
+export function useVideoHistory(customer: boolean, scope: string | undefined, open: boolean) {
+  const endpoint = videoEndpoint(customer);
+  const key = `script-lab:video-history:v1:${endpoint}:${scope ?? ""}`;
+  const entries = parseStored<VideoHistoryEntry[]>(useGeneratorStorage(key));
+  const [failedKey, setFailedKey] = useState<string>();
+  useEffect(() => {
+    if (!scope || !open) return;
+    const controller = new AbortController();
+    void fetch(`${endpoint}?history=1`, { signal: controller.signal, cache: "no-store" })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const { history } = await response.json() as { history: VideoHistoryEntry[] };
+        if (!Array.isArray(history)) throw new Error();
+        if (!controller.signal.aborted) {
+          writeGeneratorStorage(key, JSON.stringify(history));
+          setFailedKey(undefined);
+        }
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailedKey(key); });
+    return () => controller.abort();
+  }, [endpoint, key, open, scope]);
+  return { entries: scope ? entries : undefined, failed: failedKey === key };
 }
 
 export function parseStored<T>(raw: string | null): T | undefined {
