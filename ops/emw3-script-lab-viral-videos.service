@@ -7,5 +7,8 @@ After=network-online.target
 Type=oneshot
 User=ubuntu
 ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/top-ads-worker/import-weekly-viral-videos.py
-TimeoutStartSec=2min
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=SCRIPT_LAB_FFMPEG=/home/ubuntu/.local/share/script-lab/top-ads-worker/ffmpeg
+ExecStart=/home/ubuntu/work/emw3-anc/bluevua/.local/markitdown-venv/bin/python /home/ubuntu/.local/share/script-lab/top-ads-worker/analyze-weekly-viral-videos.py
+TimeoutStartSec=65min
 UMask=0077

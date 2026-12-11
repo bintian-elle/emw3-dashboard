@@ -69,6 +69,40 @@ function Preview({ item, customer, t }: { item: TrendItem; customer: boolean; t:
   );
 }
 
+function WeeklyVideo({ item, t }: { item: TrendItem & { weekly: NonNullable<TrendItem["weekly"]> }; t: Translate }) {
+  const [playing, setPlaying] = useState(false);
+  const { weekly } = item;
+  const postId = item.id.split(":").at(-1);
+  const instagramPath = item.url.match(/^https:\/\/(?:www\.)?instagram\.com(\/(?:reel|p)\/[A-Za-z0-9_-]+)\/?$/)?.[1];
+  const embed = weekly.platform === "tiktok" && /^\d{15,24}$/.test(postId ?? "")
+    ? `https://www.tiktok.com/player/v1/${postId}?autoplay=1&description=0`
+    : weekly.platform === "instagram" && instagramPath
+      ? `https://www.instagram.com${instagramPath}/embed/` : undefined;
+  const views = weekly.performance.match(/([\d,.]+\s*[KMB]?)\s+views\b/i)?.[1];
+  const posted = weekly.performance.match(/\bposted\s+([A-Za-z]{3}\s+\d{1,2})/i)?.[1];
+  return <Card className={styles.card}>
+    <div className={styles.media}>
+      <div className={styles.visual}>
+        {playing && embed ? <iframe className={styles.weeklyEmbed} src={embed} title={item.title}
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowFullScreen />
+          : embed ? <button type="button" className={styles.playCover}
+            aria-label={t([`Play ${item.title}`, `播放 ${item.title}`])} onClick={() => setPlaying(true)}>
+            <span className={styles.play}><Play size={20} aria-hidden="true" /></span>
+          </button> : <TrendingUp size={46} aria-hidden="true" />}
+      </div>
+      {!playing && <div className={styles.badges}><span>{names[weekly.platform]}</span></div>}
+    </div>
+    <dl className={styles.metrics} title={weekly.performance || undefined}>
+      <div><dt>{t(metricNames.views)}</dt><dd>{views ?? "—"}</dd></div>
+      <div><dt>{t(metricNames.date)}</dt><dd>{posted ?? "—"}</dd></div>
+    </dl>
+    <CreativeSummary item={item} t={t} />
+    <div className={styles.actions}>
+      <a href={item.url} target="_blank" rel="noreferrer">{t(["Watch original", "查看原视频"])} <ExternalLink size={13} /></a>
+    </div>
+  </Card>;
+}
+
 function CreativeSummary({ item, t }: { item: TrendItem; t: Translate }) {
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
@@ -77,6 +111,7 @@ function CreativeSummary({ item, t }: { item: TrendItem; t: Translate }) {
   const hook = item.hook ? t(item.hook) : "";
   const takeaway = item.takeaway ? t(item.takeaway) : "";
   const sourceBreakdown = item.videoAnalysis?.sourceBreakdown;
+  const sheetAnalysis = item.weekly?.analysis;
   const hookLabel = item.analysisBasis === "cover" ? t(["Cover hook", "封面钩子"]) : t(["Hook", "开头钩子"]);
 
   useEffect(() => {
@@ -108,9 +143,9 @@ function CreativeSummary({ item, t }: { item: TrendItem; t: Translate }) {
           <dt>{t(["On-screen text", "画面字幕"])}</dt><dd>{t(item.videoAnalysis.captions)}</dd>
         </dl>}
         {expanded && sourceBreakdown && <section className={styles.sourceBreakdown}>
-          <h3>{t(["Original ad script", "原广告剧本"])}</h3>
+          <h3>{t(item.weekly ? ["Original script", "原剧本"] : ["Original ad script", "原广告剧本"])}</h3>
           <p>{t(sourceBreakdown.script)}</p>
-          <h3>{t(["Original ad storyboard", "原广告分镜"])}</h3>
+          <h3>{t(item.weekly ? ["Original storyboard", "原分镜"] : ["Original ad storyboard", "原广告分镜"])}</h3>
           <ol>
             {sourceBreakdown.storyboard.map(scene => <li key={scene.time}>
               <strong>{scene.time}</strong>
@@ -119,8 +154,12 @@ function CreativeSummary({ item, t }: { item: TrendItem; t: Translate }) {
             </li>)}
           </ol>
         </section>}
+        {expanded && sheetAnalysis && <section className={styles.sourceBreakdown}>
+          <h3>{t(["Source notes", "素材备注"])}</h3><p>{sheetAnalysis}</p>
+        </section>}
       </div>
-      {(expanded || clipped || item.videoAnalysis) && <button type="button" className={styles.loadMore}
+      {!sourceBreakdown && item.weekly && <p>{t(["Original analysis unavailable", "暂无原视频分析"])}</p>}
+      {(expanded || clipped || item.videoAnalysis || sheetAnalysis) && <button type="button" className={styles.loadMore}
         aria-controls={id} aria-expanded={expanded}
         onClick={() => setExpanded(value => !value)}>
         {expanded ? <>{t(["Show less", "收起"])} <ChevronUp size={13} aria-hidden="true" /></>
@@ -320,7 +359,7 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
           onClick={() => setSource(key)}><strong>{labels[key]}</strong></button>)}
     </nav>
     <Card className={`${candidateStyles.panel} ${candidateStyles.candidateTabPanel}`}>
-      <div className={styles.selects}>
+      {source !== "tiktok" && <div className={styles.selects}>
         {useTopicFilter ? <>
           {topics.map(tag => <span className={styles.topicTag} key={tag}>
             <button type="button" className={styles.topicSelect} aria-pressed={visibleTopic === tag}
@@ -351,34 +390,17 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
             <button type="button" disabled={collectionStatus === "submitting" || collectionStatus === "queued" || collectionStatus === "running"}
               onClick={() => void collectTopic()}>{t(["Collect now", "立即采集"])}</button>
           </span>}
-        </> : source === "tiktok" ? <>
-          {items[0]?.weekly && <span>{t(["Batch", "批次"])} {items[0].weekly.batch} · {t(["Weekly", "每周更新"])}</span>}
-          <a href="https://docs.google.com/spreadsheets/d/1cu7SO0wPjMM4SpuBYawfKvZrCZFwkdAGBLfh-IM5hp0/edit?gid=0"
-            target="_blank" rel="noreferrer">{t(["Source sheet", "来源表格"])} <ExternalLink size={13} /></a>
         </> : <label>{t(["Market", "目标市场"])} <select value={market} onChange={event => setMarket(event.target.value)}>
           <option value="">{t(["All markets", "全部市场"])}</option>
           {trendMarkets.map(code => <option key={code} value={code}>{t(marketNames[code])} ({code === "GB" ? "UK" : code})</option>)}
         </select></label>}
-      </div>
+      </div>}
     {!items.length && <p className={styles.empty} role="status">{loading ? t(["Loading references…", "正在读取创意素材…"]) :
       source === "instagram" && !feed.instagramHours ? t(["No verified Instagram references yet. The feed checks 7 days first, then up to 30 days.", "暂时没有已核实的 Instagram 素材。话题库优先取近 7 天，素材不足时扩大到近 30 天。"])
         : t(["No references match these filters.", "没有符合当前筛选的素材。"])}</p>}
     {source === "google" ? <SearchTrendList items={items} t={t} /> : <div className={styles.grid}>
       {items.map(item => {
-        if (item.weekly) return <Card key={item.id} className={styles.card}>
-          <div className={styles.summary}>
-            <p>{names[item.weekly.platform]} · {item.weekly.category}</p>
-            <h2>{item.title}</h2>
-            {item.weekly.performance && <p>{item.weekly.performance}</p>}
-            <details>
-              <summary>{t(["Creative analysis", "创意分析"])}</summary>
-              <p style={{ whiteSpace: "pre-line" }}>{item.weekly.analysis}</p>
-            </details>
-          </div>
-          <div className={styles.actions}>
-            <a href={item.url} target="_blank" rel="noreferrer">{t(["Watch original", "查看原视频"])} <ExternalLink size={13} /></a>
-          </div>
-        </Card>;
+        if (item.weekly) return <WeeklyVideo key={item.id} item={{ ...item, weekly: item.weekly }} t={t} />;
         const metrics = item.kind === "ad" ? ["likes", "ctr", "budget"].map(label => ({
           label, value: item.metrics.find(metric => metric.label === label)?.value ?? t(["Unavailable", "暂无数据"]),
         })) : item.kind !== "search" && item.publishedAt && item.metrics.length < 3

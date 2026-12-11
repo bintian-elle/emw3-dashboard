@@ -64,7 +64,8 @@ export async function loadTrendReference(id: string) {
   const item = feed.items.find(entry => entry.id === id);
   if (item?.weekly) return {
     title: item.title, source: item.weekly.platform, url: item.url,
-    hook: [item.title, item.title], takeaway: [item.weekly.analysis, item.weekly.analysis],
+    hook: item.hook ?? [item.title, item.title],
+    takeaway: item.takeaway ?? [item.weekly.analysis, item.weekly.analysis],
   };
   if (!item?.hook || !item.takeaway) return undefined;
   return { title: item.title, source: item.source, url: item.url, hook: item.hook, takeaway: item.takeaway };

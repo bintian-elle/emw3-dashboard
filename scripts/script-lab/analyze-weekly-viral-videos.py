@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Analyze only new public posts in the current weekly Viral Format batch."""
+import json
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+
+from trend_video_evidence import valid
+
+ROOT = Path(__file__).resolve().parent
+WORKER = runpy.run_path(str(ROOT / "analyze-video-example.py"))
+db = WORKER["database"]
+sql_text = WORKER["sql_text"]
+PROMPT = (ROOT / "top-ads-analysis-prompt.txt").read_text().replace("the UK Top Ads", "public short videos")
+
+
+def analyze(item):
+    source = WORKER["source_from_url"](item["url"])
+    if item["id"] != f"viral-format:{source['key']}":
+        raise ValueError("Original post ID does not match")
+    with tempfile.TemporaryDirectory(prefix="script-lab-viral-analysis-") as tmp:
+        folder = Path(tmp)
+        media = WORKER["public_post_media"](source, folder)
+        duration, frames = WORKER["sample_file"](media, folder)
+        sheet = WORKER["contact_sheet"](frames, folder)
+        post_id = source["id"]
+        output = folder / "result.json"
+        for attempt in range(2):
+            try:
+                output.unlink(missing_ok=True)
+                subprocess.run(["codex", "exec", "--ephemeral", "--sandbox", "read-only",
+                                "-c", 'model_reasoning_effort="low"', "-o", str(output),
+                                "-i", str(sheet), "-"], cwd=WORKER["PROJECT_HOME"],
+                               input=f"{PROMPT}\nAd IDs: {post_id}. Source duration: {duration:.2f}s.",
+                               text=True, check=True, capture_output=True, timeout=210)
+                raw = output.read_text().strip()
+                if raw.startswith("```"):
+                    raw = raw.split("\n", 1)[1].rsplit("```", 1)[0]
+                rows = json.loads(raw)["ads"]
+                if len(rows) != 1 or rows[0]["id"] != post_id or not valid(rows[0]):
+                    raise ValueError("Invalid analysis response")
+                return {key: rows[0][key] for key in ("hook", "takeaway", "evidence", "videoAnalysis")}
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                if attempt == 1:
+                    raise
+
+
+def process(item):
+    try:
+        result = analyze(item)
+        result["analysisBasis"] = "video"
+        db(f"""
+            WITH saved AS (
+              UPDATE script_lab.trend_references SET item=item || {sql_text(json.dumps(result, ensure_ascii=False))}::jsonb
+              WHERE id={sql_text(item['id'])} AND item->>'url'={sql_text(item['url'])}
+                AND item#>'{{videoAnalysis,sourceBreakdown}}' IS NULL
+              RETURNING id
+            ) SELECT to_json(count(*)) FROM saved;
+        """)
+        print(f"{item['id']}: original script and storyboard saved", flush=True)
+        return True
+    except subprocess.CalledProcessError as exc:
+        stderr = (exc.stderr or b"").decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
+        errors = [line for line in stderr.splitlines() if "ERROR:" in line]
+        reason = errors[-1].split("ERROR:", 1)[-1].strip()[:180] if errors and "yt_dlp" in exc.cmd else "processing failed"
+        print(f"{item['id']}: {reason}", flush=True)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        print(f"{item['id']}: {type(exc).__name__}", flush=True)
+    return False
+
+
+def main():
+    rows = db("""
+      SELECT item FROM script_lab.trend_references
+      WHERE id LIKE 'viral-format:%' AND expires_at>now()
+        AND item#>'{videoAnalysis,sourceBreakdown}' IS NULL
+      ORDER BY checked_at DESC, id;
+    """)
+    print(f"Weekly videos needing original analysis: {len(rows)}", flush=True)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        outcomes = list(pool.map(process, rows))
+    print(f"AI Video completed {sum(outcomes)}/{len(outcomes)}", flush=True)
+    return 0 if all(outcomes) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

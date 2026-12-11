@@ -66,7 +66,10 @@ WITH incoming AS (
 ), saved AS (
   INSERT INTO script_lab.trend_references (id, item, checked_at, expires_at)
   SELECT item->>'id', item, now(), 'infinity'::timestamptz FROM incoming
-  ON CONFLICT (id) DO UPDATE SET item=excluded.item, checked_at=excluded.checked_at, expires_at=excluded.expires_at
+  ON CONFLICT (id) DO UPDATE SET
+    item=CASE WHEN trend_references.item#>'{{videoAnalysis,sourceBreakdown}}' IS NOT NULL
+      THEN trend_references.item || excluded.item ELSE excluded.item END,
+    checked_at=excluded.checked_at, expires_at=excluded.expires_at
   RETURNING id
 )
 UPDATE script_lab.trend_references AS old SET expires_at=now()
