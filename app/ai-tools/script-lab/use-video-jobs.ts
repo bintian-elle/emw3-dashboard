@@ -8,7 +8,7 @@ export function videoEndpoint(customer: boolean) {
   return customer ? "/script-lab/prepare" : "/ai-tools/script-lab/prepare";
 }
 
-export function useVideoJobs(customer: boolean, active = true, controlScope?: string) {
+export function useVideoJobs(customer: boolean, active = true, controlScope?: string, trackedJobId?: string, background = false) {
   const endpoint = videoEndpoint(customer);
   const sharedKey = `script-lab:video-jobs:${customer ? "v1" : "v2"}:${endpoint}`;
   const key = controlScope ? `${sharedKey}:controls:${controlScope}` : sharedKey;
@@ -20,19 +20,24 @@ export function useVideoJobs(customer: boolean, active = true, controlScope?: st
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
+      let busy = Boolean(trackedJobId);
       try {
         const response = await fetch(controlScope ? `${endpoint}?controls=1` : endpoint, { signal: controller.signal, cache: "no-store" });
         if (!response.ok) throw new Error("jobs_unavailable");
         const result = await response.json() as { jobs: VideoJob[] };
-        if (!controller.signal.aborted && Array.isArray(result.jobs)) writeGeneratorStorage(key, JSON.stringify(result.jobs));
+        if (!controller.signal.aborted && Array.isArray(result.jobs)) {
+          busy = result.jobs.some(job => job.status === "queued" || job.status === "running");
+          writeGeneratorStorage(key, JSON.stringify(result.jobs));
+        }
       } catch {
         // Keep the last successful snapshot during reconnects.
       }
-      if (!controller.signal.aborted) timer = setTimeout(poll, customer ? 2500 : 5000);
+      if (!controller.signal.aborted) timer = setTimeout(poll, background && !busy ? 15000 : customer ? 2500 : 5000);
     }
-    void poll();
+    if (background && !trackedJobId) timer = setTimeout(poll, 200);
+    else void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [endpoint, active, key, controlScope, customer]);
+  }, [endpoint, active, key, controlScope, customer, trackedJobId, background]);
   return jobs;
 }
 

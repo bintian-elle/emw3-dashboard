@@ -25,7 +25,8 @@ async function LoadedProjectPage({ visibility, section, customerProfile }: Props
   const identity = visibility === "public"
     ? customerProfile
     : section === "generator" || section === "candidates" || section === "persona" || section === "examples" ? currentSiteUser() : undefined;
-  const projectRequest = loadScriptLabProject(visibility).catch((error: unknown) => {
+  // Generation uses the fixed Biceek workspace shell. Its API validates the project on submission.
+  const projectRequest = section === "generator" ? undefined : loadScriptLabProject(visibility).catch((error: unknown) => {
     console.error("Script Lab project unavailable:", error instanceof Error ? error.name : "Unknown error");
     return undefined;
   });

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useDeferredValue, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, ChevronDown, ChevronRight, Pencil, Plus, Sparkles, X } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { CustomerAccount } from "@/app/script-lab/customer-account";
@@ -42,8 +42,8 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const trendId = useSearchParams().get("trend");
   const endpoint = customer ? "/script-lab/rules" : "/ai-tools/script-lab/rules";
   const library = useScriptLabRules(endpoint, { enabled: !pending, cacheScope: customer ? selectionScope : `internal-v2:${selectionScope}` });
-  const detailsReady = useDeferredValue(library.rules !== null, false);
-  const details = detailsReady ? library.rules : null;
+  const details = library.rules;
+  const detailsReady = details !== null;
   const canEdit = !pending && detailsReady;
 
   const [loginPrompt, setLoginPrompt] = useState(0);
@@ -57,7 +57,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const pendingGrok = useGeneratorStorage(grokKey);
   const grokId = pendingGrok && pendingGrok === latestJobId ? pendingGrok : null;
   const grokOutcome = useGrokJob(grokId, customer);
-  const jobs = useVideoJobs(customer, !pending, canManage ? selectionScope : undefined);
+  const jobs = useVideoJobs(customer, !pending, canManage ? selectionScope : undefined, latestJobId || undefined, true);
   const stopEndpoint = canManage ? videoEndpoint(customer) : undefined;
   const job = jobs.find(item => item.id === latestJobId) ?? (submitted?.id === latestJobId ? submitted : undefined)
     ?? (latestJobId === null ? jobs.filter(item => item.mode === "script" && item.is_mine)

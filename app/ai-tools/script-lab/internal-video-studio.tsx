@@ -97,15 +97,17 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
     if (!enabled) return;
     const controller = new AbortController();
     optionsController.current = controller;
-    void fetch(planEndpoint, { signal: controller.signal, cache: "no-store" }).then(async response => {
-      if (!response.ok) throw new Error();
-      const data = await response.json() as VideoReferenceOptions;
-      if (!controller.signal.aborted) {
-        writeGeneratorStorage(optionsKey, JSON.stringify(data));
-        setFailed(false);
-      }
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
+    const timer = setTimeout(() => {
+      void fetch(planEndpoint, { signal: controller.signal, cache: "no-store" }).then(async response => {
+        if (!response.ok) throw new Error();
+        const data = await response.json() as VideoReferenceOptions;
+        if (!controller.signal.aborted) {
+          writeGeneratorStorage(optionsKey, JSON.stringify(data));
+          setFailed(false);
+        }
+      }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    }, 200);
+    return () => { clearTimeout(timer); controller.abort(); };
   }, [attempt, enabled, optionsKey, planEndpoint]);
 
   useEffect(() => () => chatController.current?.abort(), []);
