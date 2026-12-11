@@ -95,6 +95,7 @@
 .proposal b { display: block; font-size: .85rem; }
 .proposal p { margin-top: .25rem; }
 .confirmMeta { margin-block: .75rem; }
+.originalRequirements { max-block-size: 12rem; overflow: auto; padding-inline-start: 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .confirmMeta dt { font-size: .78rem; font-weight: 650; }
 .actions { justify-content: flex-end; flex-wrap: wrap; }
 @container script-lab-workspace (width >= 47rem) {

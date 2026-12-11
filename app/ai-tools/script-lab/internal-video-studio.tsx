@@ -10,7 +10,7 @@ import type { LocalizedText } from "@/lib/script-lab-project";
 import { directVideoPlanEdit } from "@/lib/script-lab-plan-edits";
 import type { ScriptLabRule } from "@/lib/script-lab-rules";
 import {
-  maxPlannedScripts, parsePlan, planCount, sharedExampleReferenceId, sharedTrendReferenceId, videoChatUpload, type VideoChatAttachment,
+  maxPlannedScripts, parsePlan, planCount, sharedExampleReferenceId, sharedTrendReferenceId, videoChatUpload, type OriginalPlanAttachment, type VideoChatAttachment,
   type VideoChatMessage, type VideoDirection, type VideoPlan, type VideoReferenceOptions, type VideoReferenceOption,
 } from "@/lib/script-lab-video-plan";
 import { parseStored } from "./use-video-jobs";
@@ -498,8 +498,8 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
   </Card>;
 }
 
-export function ConfirmInternalVideoPlan({ plan, t, options, busy, error, variableLabel, onClose, onConfirm, customer = false }: {
-  plan: VideoPlan; t: Translate; options?: VideoReferenceOptions; busy: boolean; error?: string; variableLabel: (id: string) => string;
+export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, options, busy, error, variableLabel, onClose, onConfirm, customer = false }: {
+  plan: VideoPlan; requirements: readonly string[]; attachments: readonly OriginalPlanAttachment[]; t: Translate; options?: VideoReferenceOptions; busy: boolean; error?: string; variableLabel: (id: string) => string;
   onClose: () => void; onConfirm: () => void; customer?: boolean;
 }) {
   const labels = planVariableLabels(plan, variableLabel);
@@ -519,6 +519,15 @@ export function ConfirmInternalVideoPlan({ plan, t, options, busy, error, variab
         <p className={styles.muted}>{[...new Set(direction.ruleIds.map(variableLabel).filter(Boolean))].join(" · ")}</p>
       </li>)}
     </ul>
+    {requirements.length > 0 && <details className={styles.confirmMeta}>
+      <summary>{t(["Original requirements and attachments sent to Grok", "随计划发送给 Grok 的原文和附件"])}</summary>
+      <ol className={styles.originalRequirements}>{requirements.map((text, index) => <li key={index}>
+        {text}
+        {attachments.filter(file => file.message_index === index).map((file, position) => <p key={position}>
+          <b>{t(["Attachment: ", "附件："])}</b>{file.name}
+        </p>)}
+      </li>)}</ol>
+    </details>}
     {error && <p role="alert" className={buttons.error}>{error}</p>}
     <div className={styles.actions}>
       <button className={buttons.secondary} type="button" disabled={busy} onClick={onClose}>{t(["Back to editing", "返回编辑"])}</button>

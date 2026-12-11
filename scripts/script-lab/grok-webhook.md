@@ -8,6 +8,8 @@ Send the completed result to `https://public.emw3-dashboard.win/api/script-lab/c
 
 `params.kind` is `script`. The request carries the brand and product, creative plan, selected rules and constraints, selected examples and trends, and the ordered `params.items` to produce. Send one array entry per requested item using its exact `item_id`. Include the storyboard and combined compliance report within each generated script.
 
+The confirmed request includes `params.original_requirements`, an array of the editor’s original messages in conversation order. `params.original_attachments` contains text attachments as `{ "message_index": 0, "name": "brief.txt", "content": "..." }`. The index is zero-based in `params.original_requirements`. Use the original text and attachments as context alongside `params.plan`. If the original messages conflict with the confirmed plan, follow the confirmed count, variables, constraints and requested items.
+
 ```json
 {
   "jobId": "bdacb284-3158-4a32-ab87-015d720f3512",

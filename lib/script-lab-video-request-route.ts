@@ -5,7 +5,7 @@ import { cancelVideoJob, deleteVideoCandidates, enqueueVideoJob, listVideoHistor
 import { videoIdPattern } from "./script-lab-video-jobs";
 import { prepareScriptLabVideoRequest } from "./script-lab-video-request";
 import { prepareInternalVideoPlan } from "./script-lab-internal-plan";
-import { parsePlan } from "./script-lab-video-plan";
+import { originalRequirementLength, originalRequirementsLimit, parsePlan, videoChatUpload, type OriginalPlanAttachment } from "./script-lab-video-plan";
 import { loadTrendReference } from "./script-lab-trend-store";
 import { finishGrokJob, isGrokDispatchError, submitGrokScriptJob } from "./script-lab-grok-store";
 
@@ -17,12 +17,13 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
     return reply({ error: "forbidden" }, 403);
   }
 
-  let input: { action?: unknown; job_id?: unknown; batch_id?: unknown; script_ids?: unknown; selected_rule_ids?: unknown; trend_id?: unknown; plan?: unknown; request_id?: unknown; provider?: unknown } | null;
+  let input: { action?: unknown; job_id?: unknown; batch_id?: unknown; script_ids?: unknown; selected_rule_ids?: unknown; trend_id?: unknown; plan?: unknown; original_requirements?: unknown; original_attachments?: unknown; request_id?: unknown; provider?: unknown } | null;
   try {
     if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return reply({ error: "invalid_request" }, 415);
     const text = await request.text();
-    if (text.length > 64_000) return reply({ error: "invalid_request" }, 413);
+    if (text.length > 1_700_000) return reply({ error: "invalid_request" }, 413);
     input = JSON.parse(text);
+    if (input?.action !== "confirm_plan" && text.length > 64_000) return reply({ error: "invalid_request" }, 413);
   } catch {
     return reply({ error: "invalid_request" }, 400);
   }
@@ -55,10 +56,34 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
       if (input?.action !== "confirm_plan" || !plan || typeof input.request_id !== "string" || !videoIdPattern.test(input.request_id)) {
         return reply({ error: "invalid_request" }, 400);
       }
+      const requirements = input.original_requirements ?? [];
+      if (!Array.isArray(requirements) || requirements.length > originalRequirementsLimit ||
+          !requirements.every(text => typeof text === "string" && Boolean(text.trim()) && text.length <= originalRequirementLength)) {
+        return reply({ error: "invalid_request" }, 400);
+      }
+      const attachments = input.original_attachments ?? [];
+      const attachmentCounts = new Map<number, number>();
+      const originalAttachments: OriginalPlanAttachment[] = [];
+      if (!Array.isArray(attachments) || attachments.length > originalRequirementsLimit * videoChatUpload.maxFiles) {
+        return reply({ error: "invalid_request" }, 400);
+      }
+      for (const attachment of attachments) {
+        if (!attachment || typeof attachment !== "object") return reply({ error: "invalid_request" }, 400);
+        const { message_index, name, content } = attachment as Partial<OriginalPlanAttachment>;
+        if (typeof message_index !== "number" || !Number.isInteger(message_index) || message_index < 0 ||
+            message_index >= requirements.length || typeof name !== "string" || name.length > 180 ||
+            !/\.(txt|md|csv|json)$/i.test(name) || typeof content !== "string" || !content.trim() ||
+            content.includes("\0") || content.length > videoChatUpload.maxCharacters ||
+            (attachmentCounts.get(message_index) ?? 0) >= videoChatUpload.maxFiles) {
+          return reply({ error: "invalid_request" }, 400);
+        }
+        attachmentCounts.set(message_index, (attachmentCounts.get(message_index) ?? 0) + 1);
+        originalAttachments.push({ message_index, name, content });
+      }
       const result = await prepareInternalVideoPlan(plan, input.request_id, visibility);
       if (!result.payload) return reply(result, result.error === "project_unavailable" ? 404 : 409);
       return reply(await submitGrokScriptJob({
-        ...result.payload, plan, provider: "grok",
+        ...result.payload, plan, original_requirements: requirements, original_attachments: originalAttachments, provider: "grok",
       }, actor, result.payload.run_id, visibility));
     }
     const ids = input?.selected_rule_ids;

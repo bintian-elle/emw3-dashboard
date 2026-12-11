@@ -14,11 +14,12 @@ import { DimensionEditor } from "./dimension-editor";
 import { newVariable, RuleEditor, type RuleEditorInput } from "./rule-editor";
 import { scriptLabSectionPath } from "@/lib/script-lab-navigation";
 import type { VideoJob } from "@/lib/script-lab-video-jobs";
+import { videoExampleUrlInMessage } from "@/lib/script-lab-video-example";
 import { VideoJobProgress } from "./video-job-progress";
 import { useVideoHistory, useVideoJobs, videoEndpoint } from "./use-video-jobs";
 import { useGeneratorSelection, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import { ConfirmInternalVideoPlan, InternalVideoBatchSettings, InternalVideoChat, InternalVideoReferences, VideoReferenceTitle, StudioDialog, useInternalVideoStudio } from "./internal-video-studio";
-import { parsePlan, type VideoPlan } from "@/lib/script-lab-video-plan";
+import { originalRequirementsLimit, parsePlan, type OriginalPlanAttachment, type VideoPlan } from "@/lib/script-lab-video-plan";
 import studioStyles from "./internal-video-studio.module.css";
 import { useScriptLabRules } from "./use-script-lab-rules";
 import { grokErrorMessage, grokGenerating, useGrokJob } from "./use-grok-job";
@@ -115,7 +116,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const studio = useInternalVideoStudio({
     enabled: !pending, customer, scope: selectionScope, t, trendId, rules: index, ruleIds: selectedRules.map(rule => rule.id),
   });
-  const [confirmation, setConfirmation] = useState<{ plan: VideoPlan; id: string }>();
+  const [confirmation, setConfirmation] = useState<{ plan: VideoPlan; id: string; requirements: string[]; attachments: OriginalPlanAttachment[] }>();
   const [planError, setPlanError] = useState("");
   const variableLabel = (id: string) => {
     const rule = index.find(item => item.id === id);
@@ -131,7 +132,13 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     if (!valid || !canEdit || preparing || inProgress) return;
     if (customer && !canManage) { setLoginPrompt(count => count + 1); return; }
     setPlanError("");
-    setConfirmation({ plan: valid, id: crypto.randomUUID() });
+    const originalMessages = studio.messages
+      .filter(message => message.role === "user" && (message.attachments?.length || !videoExampleUrlInMessage(message.text)))
+      .slice(-originalRequirementsLimit);
+    const requirements = originalMessages.map(message => message.text);
+    const attachments = originalMessages.flatMap((message, message_index) =>
+      (message.attachments ?? []).map(attachment => ({ ...attachment, message_index })));
+    setConfirmation({ plan: valid, id: crypto.randomUUID(), requirements, attachments });
   }
 
   const query = search.trim().toLowerCase();
@@ -211,7 +218,10 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
       const response = await fetch(videoEndpoint(customer), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "confirm_plan", plan: confirmation.plan, request_id: confirmation.id }),
+        body: JSON.stringify({
+          action: "confirm_plan", plan: confirmation.plan, request_id: confirmation.id,
+          original_requirements: confirmation.requirements, original_attachments: confirmation.attachments,
+        }),
       });
       const result = await response.json() as { error?: string; job?: VideoJob; jobId?: string; excluded_count?: number };
       if (response.ok && (result.job || result.jobId)) {
@@ -551,7 +561,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         setNotice(method === "DELETE" ? t(["Variable deleted.", "变量已删除。"]) : t(["Variable saved.", "变量已保存。"]));
         setEditor(null);
       }} />}
-    {confirmation && <ConfirmInternalVideoPlan customer={customer && studio.options?.generationProvider !== "grok"} plan={confirmation.plan} t={t} options={studio.options} busy={preparing}
+    {confirmation && <ConfirmInternalVideoPlan customer={customer && studio.options?.generationProvider !== "grok"} plan={confirmation.plan} requirements={confirmation.requirements} attachments={confirmation.attachments} t={t} options={studio.options} busy={preparing}
         error={planError ? t(preparationMessages[planError] ?? ["Could not submit generation. Try again.", "无法提交生成，请重试。"]) : undefined}
         variableLabel={variableLabel} onClose={() => { if (!preparing) setConfirmation(undefined); }}
         onConfirm={() => void prepareParameters()} />}
