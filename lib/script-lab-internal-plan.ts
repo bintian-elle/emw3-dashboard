@@ -18,6 +18,7 @@ const examplePrefix = "biceek:";
 
 
 function isScriptTrend(item: TrendItem): boolean {
+  if (item.weekly) return Boolean(item.weekly.analysis.trim());
   if (item.source === "google") return Boolean(item.searchAnalysis?.scriptUse?.some(text => text.trim()));
   return item.analysisBasis === "video" &&
     Boolean(item.videoAnalysis && (item.videoAnalysis.sourceBreakdown || item.takeaway?.some(text => text.trim())));
@@ -32,8 +33,8 @@ export async function listInternalVideoReferences(visibility: ScriptLabVisibilit
       title: row.title[1] || row.title[0],
       detail: row.video ? "Biceek" : "Script Lab", source: "example" as const,
     })),
-    trends: feed.items.filter(isScriptTrend).map(({ id, title, source, market, kind, rank, publishedAt, observedAt }) => ({
-      id, title, source, detail: [market,
+    trends: feed.items.filter(isScriptTrend).map(({ id, title, source, market, kind, rank, publishedAt, observedAt, weekly }) => ({
+      id, title, source: weekly?.platform ?? source, detail: [weekly?.batch, weekly?.category, market,
         kind === "ad" ? "Top Ads" : undefined, rank != null ? `#${rank}` : undefined, (publishedAt ?? observedAt)?.slice(0, 10)]
         .filter(Boolean).join(" · "),
     })),
@@ -48,8 +49,9 @@ async function loadReferences(plan: Pick<VideoPlan, "exampleIds" | "trendIds">, 
     plan.trendIds.length ? loadTrendFeed() : null,
   ]);
   const trends = (feed?.items ?? []).filter(item => isScriptTrend(item) && plan.trendIds.includes(item.id)).map(item => ({
-    title: item.title, source: item.source, market: item.market, url: item.url,
-    hook: item.hook, takeaway: item.takeaway, search_analysis: item.searchAnalysis,
+    title: item.title, source: item.weekly?.platform ?? item.source, market: item.market, url: item.url,
+    hook: item.hook ?? (item.weekly ? [item.title, item.title] : undefined),
+    takeaway: item.takeaway ?? (item.weekly ? [item.weekly.analysis, item.weekly.analysis] : undefined), search_analysis: item.searchAnalysis,
   }));
   return examples.length === plan.exampleIds.length && trends.length === plan.trendIds.length ? { examples, trends } : null;
 }

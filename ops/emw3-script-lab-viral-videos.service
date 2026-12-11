@@ -1,0 +1,11 @@
+[Unit]
+Description=Import the Biceek Script Lab Viral Format Google Sheet
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/top-ads-worker/import-weekly-viral-videos.py
+TimeoutStartSec=2min
+UMask=0077

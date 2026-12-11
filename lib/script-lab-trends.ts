@@ -17,6 +17,13 @@ export type TrendItem = {
   video?: string;
   mediaId?: string;
   durationSeconds?: number;
+  weekly?: {
+    platform: "tiktok" | "instagram";
+    batch: string;
+    category: string;
+    performance: string;
+    analysis: string;
+  };
   hashtag?: string;
   metrics: { label: string; value: string }[];
   hook?: [string, string];
@@ -48,11 +55,5 @@ export type TrendFeed = {
 export const emptyTrendFeed: TrendFeed = { items: [], instagramHours: null, updatedAt: null };
 
 export function isPublishableTrend(item: TrendItem): boolean {
-  if (item.source !== "tiktok") return true;
-  const breakdown = item.videoAnalysis?.sourceBreakdown;
-  return Boolean(
-    (item.video?.trim() || item.mediaId?.trim()) &&
-    breakdown?.script?.every(text => text.trim()) && breakdown.script.length === 2 &&
-    breakdown.storyboard?.length,
-  );
+  return item.source !== "tiktok" || Boolean(item.weekly?.analysis.trim());
 }

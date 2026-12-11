@@ -17,6 +17,7 @@ function searchVolume(item: TrendItem): number {
 export async function loadTrendFeed(): Promise<TrendFeed> {
   const rows = await queryScriptLab<{ item: TrendItem; checked_at: string }>(
     `SELECT item, checked_at FROM script_lab.trend_references t WHERE expires_at > now()
+      AND (item->>'source' <> 'tiktok' OR id LIKE 'viral-format:%')
       AND (item->>'source' <> 'instagram' OR EXISTS (
         SELECT 1 FROM script_lab.instagram_topics h WHERE t.item->>'hashtag' = '#' || h.hashtag
       ))
@@ -28,20 +29,7 @@ export async function loadTrendFeed(): Promise<TrendFeed> {
     const published = Date.parse(item.publishedAt ?? "");
     return published <= now && published >= now - hours * hour;
   };
-  const latestAds = new Map<string, typeof rows[number]>();
-  const adMarket = (item: TrendItem) => item.source === "tiktok" && item.kind === "ad" && item.coverageHours === 168 ? item.market : null;
-  for (const row of rows) {
-    const market = adMarket(row.item);
-    if (market && !latestAds.has(market)) latestAds.set(market, row);
-  }
-  const activeRows = rows.filter(row => {
-    const market = adMarket(row.item);
-    const latest = market ? latestAds.get(market) : undefined;
-    return latest?.item.collectionMode !== "guest" || (row.item.collectionMode === "guest" && Number(new Date(row.checked_at)) === Number(new Date(latest.checked_at)));
-  });
-  const items = activeRows.map(({ item, checked_at }) => item.kind === "ad"
-    ? { ...item, observedAt: new Date(checked_at).toISOString().slice(0, 10) }
-    : item);
+  const items = rows.map(({ item }) => item);
   const instagramByTopic = new Map<string, TrendItem[]>();
   for (const item of items) {
     if (item.source !== "instagram" || !recent(item, 720)) continue;
@@ -58,7 +46,7 @@ export async function loadTrendFeed(): Promise<TrendFeed> {
   const instagramHours = instagram.some(item => item.coverageHours === 720) ? 720 : instagram.length ? 168 : null;
   return {
     items: [
-      ...items.filter(item => item.source === "tiktok" && isPublishableTrend(item) && (item.kind === "ad" ? item.coverageHours === 168 : recent(item, 168)))
+      ...items.filter(item => item.source === "tiktok" && isPublishableTrend(item))
         .sort((first, second) => (first.rank ?? 0) - (second.rank ?? 0)),
       ...instagram,
       ...items.filter(item => item.source === "google" && recent(item, 24))
@@ -74,6 +62,10 @@ export async function loadTrendFeed(): Promise<TrendFeed> {
 export async function loadTrendReference(id: string) {
   const feed = await loadTrendFeed();
   const item = feed.items.find(entry => entry.id === id);
+  if (item?.weekly) return {
+    title: item.title, source: item.weekly.platform, url: item.url,
+    hook: [item.title, item.title], takeaway: [item.weekly.analysis, item.weekly.analysis],
+  };
   if (!item?.hook || !item.takeaway) return undefined;
   return { title: item.title, source: item.source, url: item.url, hook: item.hook, takeaway: item.takeaway };
 }

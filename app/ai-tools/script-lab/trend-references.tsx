@@ -172,7 +172,7 @@ function SearchTrendList({ items, t }: { items: TrendItem[]; t: Translate }) {
 }
 
 export function TrendReferences({ customer, canManage, t }: { customer: boolean; canManage: boolean; t: Translate }) {
-  const cacheKey = `script-lab:biceek:trends:v2:${customer ? "public" : "internal"}`;
+  const cacheKey = `script-lab:biceek:trends:v3:${customer ? "public" : "internal"}`;
   const cached = useGeneratorStorage(cacheKey);
   let feed = emptyTrendFeed;
   if (cached) {
@@ -305,12 +305,12 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
   }, [cacheKey, customer, feedRefresh]);
 
   const labels = {
-    tiktok: t(["TikTok · Last 7 days", "TikTok · 近 7 天"]),
+    tiktok: t(["Popular videos", "热门视频"]),
     instagram: `Instagram · ${t(["Hashtags", "话题库"])}`,
     google: t(["Google Trends · Last 24h", "Google Trends · 近 24 小时"]),
   };
   const items = feed.items.filter(item => item.source === source && isPublishableTrend(item) &&
-    (useTopicFilter ? item.hashtag === `#${visibleTopic}` : !market || item.market === market));
+    (useTopicFilter ? item.hashtag === `#${visibleTopic}` : source === "tiktok" || !market || item.market === market));
 
   return <div className={styles.feed}>
     {customer && loginPrompt > 0 && <div hidden><CustomerAccount key={loginPrompt} email={null} autoOpen returnTo="/script-lab/trends" /></div>}
@@ -351,6 +351,10 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
             <button type="button" disabled={collectionStatus === "submitting" || collectionStatus === "queued" || collectionStatus === "running"}
               onClick={() => void collectTopic()}>{t(["Collect now", "立即采集"])}</button>
           </span>}
+        </> : source === "tiktok" ? <>
+          {items[0]?.weekly && <span>{t(["Batch", "批次"])} {items[0].weekly.batch} · {t(["Weekly", "每周更新"])}</span>}
+          <a href="https://docs.google.com/spreadsheets/d/1cu7SO0wPjMM4SpuBYawfKvZrCZFwkdAGBLfh-IM5hp0/edit?gid=0"
+            target="_blank" rel="noreferrer">{t(["Source sheet", "来源表格"])} <ExternalLink size={13} /></a>
         </> : <label>{t(["Market", "目标市场"])} <select value={market} onChange={event => setMarket(event.target.value)}>
           <option value="">{t(["All markets", "全部市场"])}</option>
           {trendMarkets.map(code => <option key={code} value={code}>{t(marketNames[code])} ({code === "GB" ? "UK" : code})</option>)}
@@ -361,6 +365,20 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
         : t(["No references match these filters.", "没有符合当前筛选的素材。"])}</p>}
     {source === "google" ? <SearchTrendList items={items} t={t} /> : <div className={styles.grid}>
       {items.map(item => {
+        if (item.weekly) return <Card key={item.id} className={styles.card}>
+          <div className={styles.summary}>
+            <p>{names[item.weekly.platform]} · {item.weekly.category}</p>
+            <h2>{item.title}</h2>
+            {item.weekly.performance && <p>{item.weekly.performance}</p>}
+            <details>
+              <summary>{t(["Creative analysis", "创意分析"])}</summary>
+              <p style={{ whiteSpace: "pre-line" }}>{item.weekly.analysis}</p>
+            </details>
+          </div>
+          <div className={styles.actions}>
+            <a href={item.url} target="_blank" rel="noreferrer">{t(["Watch original", "查看原视频"])} <ExternalLink size={13} /></a>
+          </div>
+        </Card>;
         const metrics = item.kind === "ad" ? ["likes", "ctr", "budget"].map(label => ({
           label, value: item.metrics.find(metric => metric.label === label)?.value ?? t(["Unavailable", "暂无数据"]),
         })) : item.kind !== "search" && item.publishedAt && item.metrics.length < 3
