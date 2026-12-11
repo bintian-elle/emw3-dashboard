@@ -75,6 +75,7 @@
 }
 .metadata { flex-wrap: wrap; }
 .panel { padding: 1rem; }
+.routeLoading { min-block-size: 7rem; color: var(--color-text-secondary); font-size: .875rem; }
 .panel h2 { font-size: 1.2rem; letter-spacing: -.02em; font-weight: 650; }
 .panel h3 { margin: 1.2rem 0 .65rem; font-weight: 650; }
 .panel > :is(.metadata, .primary, .secondary, .notice, .details) { margin-top: .75rem; }

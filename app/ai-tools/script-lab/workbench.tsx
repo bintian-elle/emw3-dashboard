@@ -1,21 +1,23 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { startTransition, useOptimistic, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Award, ArrowLeft, BarChart3, Boxes, FileText, Layers, Menu, ScanFace, Sparkles, TrendingUp, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useSiteLanguage } from "@/components/application/dashboard/site-language-provider";
 import { Card } from "@/components/ui/card";
 import type { LocalizedText, ScriptLabProject } from "@/lib/script-lab-project";
 import { scriptLabSectionFromSlug, scriptLabSectionPath, type ScriptLabSection } from "@/lib/script-lab-navigation";
-import { ExcellentExamples } from "./excellent-examples";
-import { PersonaGenerator } from "./persona-generator";
-import { ScriptCandidates } from "./script-candidates";
-import { ScriptGenerator } from "./script-generator";
-import { RuleLibrary } from "./rule-library";
-import { TrendReferences } from "./trend-references";
 import styles from "./workbench.module.css";
+
+const ExcellentExamples = dynamic(() => import("./excellent-examples").then(module => module.ExcellentExamples), { loading: WorkbenchLoadingPanel });
+const PersonaGenerator = dynamic(() => import("./persona-generator").then(module => module.PersonaGenerator), { loading: WorkbenchLoadingPanel });
+const ScriptCandidates = dynamic(() => import("./script-candidates").then(module => module.ScriptCandidates), { loading: WorkbenchLoadingPanel });
+const ScriptGenerator = dynamic(() => import("./script-generator").then(module => module.ScriptGenerator), { loading: WorkbenchLoadingPanel });
+const RuleLibrary = dynamic(() => import("./rule-library").then(module => module.RuleLibrary), { loading: WorkbenchLoadingPanel });
+const TrendReferences = dynamic(() => import("./trend-references").then(module => module.TrendReferences), { loading: WorkbenchLoadingPanel });
 
 const sections = [
   { id: "persona", label: ["Persona management", "人设管理"], icon: ScanFace },
@@ -27,13 +29,37 @@ const sections = [
   { id: "trends", label: ["Trending now", "流行趋势"], icon: TrendingUp },
 ] as const;
 
+function WorkbenchLoadingPanel() {
+  const { language } = useSiteLanguage();
+  return <Card className={`${styles.panel} ${styles.routeLoading}`} role="status">
+    {language === "zh" ? "正在加载…" : "Loading…"}
+  </Card>;
+}
+
+function WorkbenchHeader({ section, brand = "Biceek", product = "Findhoo 200" }: {
+  section: ScriptLabSection; brand?: string; product?: string;
+}) {
+  const { language } = useSiteLanguage();
+  const title = sections.find(item => item.id === section)?.label[language === "zh" ? 1 : 0];
+  return <header className={styles.header}><div><h1>{title}</h1><p>{brand} / {product}</p></div></header>;
+}
+
+export function ScriptLabRouteLoading({ section }: { section?: ScriptLabSection }) {
+  const pathname = usePathname();
+  const active = section ?? scriptLabSectionFromSlug(pathname.split("/").at(-1) ?? "");
+  return <>{active && <WorkbenchHeader section={active} />}<WorkbenchLoadingPanel /></>;
+}
+
 export function ScriptLabShell({ publicView, children }: { publicView: boolean; children: ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const slug = pathname.split("/").filter(Boolean).at(-1) ?? "";
   const section = slug === "rule-history" ? "rules" : scriptLabSectionFromSlug(slug);
   const { language } = useSiteLanguage();
   const t = (pair: LocalizedText) => pair[language === "zh" ? 1 : 0];
   const [drawer, setDrawer] = useState(false);
+  const [selectedSection, selectSection] = useOptimistic(section);
+  const switching = selectedSection !== section;
 
   const navigation = (
     <>
@@ -45,7 +71,16 @@ export function ScriptLabShell({ publicView, children }: { publicView: boolean; 
       </div>}
       <nav className={styles.nav} aria-label={t(["Script Lab workspace", "脚本工作区"])}>
         {sections.map(({ id, label, icon: Icon }) => (
-          <Link key={id} href={scriptLabSectionPath(id, publicView)} aria-current={section === id ? "page" : undefined} onNavigate={() => setDrawer(false)}>
+          <Link key={id} href={scriptLabSectionPath(id, publicView)} aria-current={selectedSection === id ? "page" : undefined}
+            onNavigate={event => {
+              setDrawer(false);
+              if (id === section && !switching) return;
+              event.preventDefault();
+              startTransition(() => {
+                selectSection(id);
+                router.push(scriptLabSectionPath(id, publicView));
+              });
+            }}>
             <Icon size={18} aria-hidden="true" />{t(label)}
           </Link>
         ))}
@@ -70,7 +105,8 @@ export function ScriptLabShell({ publicView, children }: { publicView: boolean; 
             </Dialog.Portal>
           </Dialog.Root>
         </div>
-        {children}
+        {switching && selectedSection && <ScriptLabRouteLoading section={selectedSection} />}
+        <div hidden={switching}>{children}</div>
       </div>
     </main>
   );
@@ -88,12 +124,9 @@ export default function ScriptLabWorkbench({ project, publicView, canManageRules
   const { brand, product } = project ?? { brand: "Biceek", product: "Findhoo 200" };
   const { language } = useSiteLanguage();
   const t = (pair: LocalizedText) => pair[language === "zh" ? 1 : 0];
-  const title = t(sections.find(item => item.id === section)!.label);
-
   return <>
-    <header className={styles.header}>
-      <div><h1>{title}</h1><p>{brand} / {product}</p></div>
-    </header>
+    <WorkbenchHeader section={section} brand={brand} product={product} />
+    {projectLoading && section !== "generator" && <WorkbenchLoadingPanel />}
 
     {!projectLoading && section === "candidates" && <ScriptCandidates customer={publicView} canReview={canManageRules} t={t} />}
 
