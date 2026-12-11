@@ -110,12 +110,13 @@ function WeeklyVideo({ item, t }: { item: TrendItem & { weekly: NonNullable<Tren
       {publicMetrics.map(metric => <div key={metric.label}>
         <dt>{t(metricNames[metric.label])}</dt><dd>{metric.value}</dd>
       </div>)}
+      <div><dt>{t(metricNames.date)}</dt><dd>{posted ?? "—"}</dd></div>
     </dl>
-    <CreativeSummary item={item} t={t} titleDetail={posted ? `${t(metricNames.date)} ${posted}` : undefined} />
+    <CreativeSummary item={item} t={t} />
   </Card>;
 }
 
-function CreativeSummary({ item, t, titleDetail }: { item: TrendItem; t: Translate; titleDetail?: string }) {
+function CreativeSummary({ item, t }: { item: TrendItem; t: Translate }) {
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
   const body = useRef<HTMLDivElement>(null);
@@ -138,7 +139,6 @@ function CreativeSummary({ item, t, titleDetail }: { item: TrendItem; t: Transla
 
   return <div className={styles.summary} data-expanded={expanded}>
     <h2 title={item.title}>{item.rank ? `#${item.rank} ` : ""}{item.title}</h2>
-    {titleDetail && <p>{titleDetail}</p>}
     <div>
       <div
         ref={body}
