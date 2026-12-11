@@ -1,19 +1,14 @@
-import { createHash, timingSafeEqual } from "node:crypto";
-import { NextResponse } from "next/server";
+import { grokPrivateReply as reply, validGrokCallbackSecret } from "@/lib/script-lab-grok-auth";
 import { parseGrokResult } from "@/lib/script-lab-grok-result";
 import { finishGrokJob, getGrokTask } from "@/lib/script-lab-grok-store";
 import { videoIdPattern } from "@/lib/script-lab-video-jobs";
 
 export const runtime = "nodejs";
 
-const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
-const hash = (value: string) => createHash("sha256").update(value).digest();
 const maxCallbackBytes = 20 * 1024 * 1024;
 
 export async function POST(request: Request) {
-  const expected = process.env.SCRIPT_LAB_CALLBACK_SECRET?.trim();
-  const supplied = request.headers.get("x-callback-secret");
-  if (!expected || !supplied || !timingSafeEqual(hash(expected), hash(supplied))) return reply({ error: "unauthorized" }, 401);
+  if (!validGrokCallbackSecret(request)) return reply({ error: "unauthorized" }, 401);
   if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return reply({ error: "invalid_request" }, 415);
   if (Number(request.headers.get("content-length")) > maxCallbackBytes) return reply({ error: "payload_too_large" }, 413);
   if (!request.body) return reply({ error: "invalid_request" }, 400);

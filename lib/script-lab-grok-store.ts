@@ -6,6 +6,8 @@ import { queryScriptLabFor, type ScriptLabVisibility } from "./script-lab-store"
 
 type Actor = { email: string; name: string };
 type Params = Record<string, unknown>;
+const publicOrigin = `https://${SCRIPT_LAB_PUBLIC_HOST}`;
+export const scriptGrokCallbackUrl = `${publicOrigin}/api/script-lab/callback`;
 
 export async function finishGrokJob(jobId: string, error: string | null, result: unknown, stopActor?: string, visibility: ScriptLabVisibility = "internal") {
   // JSON envelopes keep nullable arguments portable across the local SQL tunnel.
@@ -64,9 +66,11 @@ export async function submitGrokScriptJob(data: Params, actor: Actor, jobId: str
   }));
   const params = {
     kind: "script", callback_contract: "script-lab-grok-v1",
+    require_trend_attribution: Array.isArray(trend_references) && trend_references.length > 0,
     output_instructions: [
       "Write every generated text field only in the item's output_language (or the confirmed market language). Use plain strings and omit translations.",
       "POST {jobId,status:'done',scripts:[...]} to callbackUrl. Match the count and copy each item_id exactly.",
+      "Read params.trend_references before drafting. Each script returns trend_references_used: [{title,url,reason}] with the exact title and URL of each trend actually used and a brief reason explaining what informed the script. Return [] if none were used.",
       "Script fields: item_id, language, title, copy:{hook,body,cta}, rationale:{context,proof,check}, storyboard:{scenes:[{startSeconds,endSeconds,visual,voiceover,subtitle,visualPrompt,purpose}]}, compliance:{checks:[{check_id,rule_id,status,field_path,shot_no,note,evidence_refs}]}.",
       "Storyboard seconds are integers, contiguous from zero through the selected length or 30 seconds. Checks require unique IDs, status passed/failed/needs_verification/not_applicable, nullable rule_id/field_path/shot_no, one-based shot numbers, and an evidence_refs array.",
     ].join(" "),
@@ -82,12 +86,12 @@ export async function submitGrokScriptJob(data: Params, actor: Actor, jobId: str
     return { jobId, status: "pending" as const };
   }
 
-  const callbackUrl = `https://${SCRIPT_LAB_PUBLIC_HOST}/api/script-lab/callback`;
+  const payloadUrl = `${publicOrigin}/api/script-lab/jobs/${jobId}/payload`;
   try {
     const response = await fetch(url, {
       method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12_000),
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ jobId, callbackUrl, params }),
+      body: JSON.stringify({ jobId, callbackUrl: scriptGrokCallbackUrl, payloadUrl }),
     });
     void response.body?.cancel().catch(() => undefined);
     if (!response.ok) throw new Error("grok_dispatch_failed");

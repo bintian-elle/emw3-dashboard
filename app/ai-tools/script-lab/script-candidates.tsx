@@ -193,6 +193,15 @@ function GeneratedCandidates({ batch, activeId, path, customer, canReview, t, si
           rationale={<CreativeRationale logic={active.rationale} storyboardLogic={board?.storyboard.logic} includeExecution={false} t={t} />}
           sceneExecution={execution.length > 0 && <CombinationTags elements={execution} t={t} />}
           footer={<>
+            {!!active.trend_references_used?.length && <section>
+              <h3>{t(["Trend references", "流行趋势参考"])}</h3>
+              <dl className={styles.briefFields}>
+                {active.trend_references_used.map(({ title, url, reason }) => <div key={url}>
+                  <dt><a href={url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">{title}</a></dt>
+                  <dd lang={active.language}>{reason}</dd>
+                </div>)}
+              </dl>
+            </section>}
             {reports.length > 0 && <CompletedComplianceReport report={reports[0]} additional={reports.slice(1)} t={t} />}
             {!scriptReport && <p className={styles.muted}>{active.compliance_failed
               ? t(["Script self-check did not complete", "剧本自检未完成"]) : t(["Script self-check in progress", "剧本自检中"])}</p>}

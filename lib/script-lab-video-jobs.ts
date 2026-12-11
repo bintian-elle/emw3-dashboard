@@ -33,7 +33,8 @@ export type CandidateDeletion = { removed: string[]; remaining: number; first_sc
 
 export type VideoHistoryEntry = Pick<VideoJob, "id" | "batch_id" | "status" | "submitted_at" | "generated_count" | "first_script_id">;
 
-export type GeneratedScript = SampleScript & { revision: string; rationale: SampleStoryboard["logic"]; compliance?: ComplianceReport; compliance_failed?: boolean };
+export type ScriptTrendAttribution = { title: string; url: string; reason: string };
+export type GeneratedScript = SampleScript & { revision: string; rationale: SampleStoryboard["logic"]; trend_references_used?: ScriptTrendAttribution[]; compliance?: ComplianceReport; compliance_failed?: boolean };
 export type GeneratedStoryboard = {
   storage_batch_id?: string;
   id: string;

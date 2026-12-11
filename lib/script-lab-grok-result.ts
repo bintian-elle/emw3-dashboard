@@ -5,12 +5,14 @@ import { complianceCheckStatuses, type ComplianceReport } from "./script-lab-com
 import type { LocalizedText } from "./script-lab-project";
 import { ruleCanBeSelected, type ScriptLabRule } from "./script-lab-rules";
 import type { CombinationElement, SampleStoryboard } from "./script-lab-sample-batch";
-import type { GeneratedScript, GeneratedStoryboard } from "./script-lab-video-jobs";
+import type { GeneratedScript, GeneratedStoryboard, ScriptTrendAttribution } from "./script-lab-video-jobs";
 
 type RecordValue = Record<string, unknown>;
 type Element = { dimension_code: string; value_code: string };
 type Packet = {
   batch_id: string; run_id: string; rule_version: string | number; include_storyboard?: boolean;
+  require_trend_attribution?: boolean;
+  trend_references?: { title: string; url: string }[];
   rules: {
     dimensions: { code: string; layer: string; label: LocalizedText }[];
     variables: ScriptLabRule[]; active_constraints: ScriptLabRule[];
@@ -113,6 +115,23 @@ export function expectedScriptLanguage(routing: Element[]) {
   return locale ? languages[locale] ?? locale.toLowerCase() : market && languages[market];
 }
 
+function trendAttribution(packet: Packet, value: unknown): ScriptTrendAttribution[] | undefined {
+  if (value === undefined && !packet.require_trend_attribution) return [];
+  const available = new Map((packet.trend_references ?? []).map(trend => [trend.url, trend.title]));
+  if (!Array.isArray(value) || value.length > available.size) return;
+  const used = new Set<string>();
+  const result: ScriptTrendAttribution[] = [];
+  for (const entry of value) {
+    if (!object(entry) || !note(entry.url, 2048) || !note(entry.title, 500) || !note(entry.reason, 1200) ||
+        used.has(entry.url) || available.get(entry.url) !== entry.title || !URL.canParse(entry.url)) return;
+    const url = new URL(entry.url);
+    if (url.protocol !== "https:" || url.username || url.password) return;
+    used.add(entry.url);
+    result.push({ url: entry.url, title: entry.title, reason: entry.reason.trim() });
+  }
+  return result;
+}
+
 function videoArtifacts(packet: Packet, raw: unknown) {
   if (!Array.isArray(raw) || raw.length !== packet.items.length) return { invalid: "scripts", expected_count: packet.items.length };
   const byItem = new Map(raw.filter(object).map(item => [item.item_id, item]));
@@ -150,11 +169,13 @@ function videoArtifacts(packet: Packet, raw: unknown) {
     const cta = object(output.copy) && originalText(output.copy.cta);
     if (!hook || !body || !cta) return invalid("copy");
     const copy = { hook, body, cta };
+    const references = trendAttribution(packet, output.trend_references_used);
+    if (!references) return invalid("trend_references_used");
     if (hasProhibitedTerms({ title, copy, scenes: board?.scenes }, packet.rules.active_constraints)) {
       errors.push({ item_id: item.item_id, code: "prohibited_terms" });
       continue;
     }
-    const revision = digest({ title, copy, rationale, board });
+    const revision = digest({ title, copy, rationale, board, ...(references.length && { references }) });
     const boardRevision = board && digest(board);
     const report: ComplianceReport = {
       status: "completed", run_id: packet.run_id, batch_id: packet.batch_id, item_id: item.item_id,
@@ -162,7 +183,8 @@ function videoArtifacts(packet: Packet, raw: unknown) {
       rule_version: String(packet.rule_version), ...(boardRevision ? { storyboard_revision: boardRevision } : {}), checks: audit,
     };
     scripts.push({ id: artifactId, revision, pain: title, language: output.language,
-      copy, rationale, combination: elements, compliance: report });
+      copy, rationale, combination: elements, compliance: report,
+      ...(references.length > 0 && { trend_references_used: references }) });
     if (board && boardRevision) storyboards.push({ id: `${artifactId}-storyboard`, revision: boardRevision,
       script_id: artifactId, script_revision: revision, storyboard: board, compliance_in_script: true });
   }

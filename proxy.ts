@@ -30,7 +30,9 @@ export async function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   const host = request.headers.get("host")?.toLowerCase() ?? "";
   const publicScriptLabHost = host === SCRIPT_LAB_PUBLIC_HOST;
-  if (pathname === "/api/script-lab/callback" && request.method === "POST" && (publicScriptLabHost || isLocalScriptLabHost(host))) {
+  const grokCallback = pathname === "/api/script-lab/callback" && request.method === "POST";
+  const grokPayload = /^\/api\/script-lab\/jobs\/[\da-f-]{36}\/payload$/i.test(pathname) && request.method === "GET";
+  if ((grokCallback || grokPayload) && (publicScriptLabHost || isLocalScriptLabHost(host))) {
     const headers = new Headers(request.headers);
     headers.delete("cookie");
     headers.delete("authorization");
