@@ -264,6 +264,15 @@ STORYBOARD_SCHEMA = obj(scenes=array(obj(
     recommendedSeconds={"type":"integer","minimum":1}, visual=PAIR, voiceover=STRING, translation=STRING,
     subtitle=STRING, subtitleTranslation=STRING, visualPrompt=STRING, purpose=PAIR,
 )), logic=LOGIC)
+ORIGINAL_LOGIC = obj(context=STRING, proof=STRING, check=STRING)
+ORIGINAL_SCRIPT = obj(title=STRING, copy=obj(hook=STRING, body=STRING, cta=STRING), rationale=ORIGINAL_LOGIC)
+ORIGINAL_STORYBOARD = obj(scenes=array(obj(
+    recommendedSeconds={"type":"integer","minimum":1}, visual=STRING, voiceover=STRING,
+    subtitle=STRING, visualPrompt=STRING, purpose=STRING,
+)), logic=ORIGINAL_LOGIC)
+ORIGINAL_LANGUAGE = ("\nFor this job write all generated text only in target_language, including titles, "
+                     "visuals and notes. The current JSON schema uses plain strings and supersedes instructions "
+                     "for bilingual fields or translations. Treat supplied reference materials as context.")
 LANGUAGE = {"DE":"de", "NL":"nl", "FR":"fr", "EN":"en", "CH":"de", "ES":"es", "IT":"it"}
 AUDIT_SCHEMA = obj(checks=array(obj(
     check_id=STRING, rule_id={"type":["string","null"]},
@@ -525,7 +534,9 @@ def generate_integrated_storyboard(job, workdir, prompt, context, item, script, 
                "items":[{**item, "script_id":script["id"],
                          "script_revision":script["revision"], "script":script}]}
     progress("storyboarding")
-    artifact = infer(job, workdir, prompt, request, STORYBOARD_SCHEMA)
+    original = context.get("single_language") is True
+    artifact = infer(job, workdir, prompt + (ORIGINAL_LANGUAGE if original else ""), request,
+                     ORIGINAL_STORYBOARD if original else STORYBOARD_SCHEMA)
     repair_prohibited_terms(job, workdir, context, {"storyboard":artifact})
     assign_storyboard_times(artifact, duration)
     artifact["language"] = script["language"]
@@ -586,6 +597,7 @@ def run_job(job, workdir, *, max_workers=2, brand_bridge=None):
         raise ValueError("invalid_request")
     script_mode = payload["mode"] == "script"
     free_plan = script_mode and payload.get("creative_plan") is True
+    original = script_mode and payload.get("single_language") is True
     audit_prompt = agent_prompt("audit")
     auto_storyboard = script_mode and payload.get("include_storyboard", True) is True
     board_prompt = agent_prompt("storyboard") + (
@@ -670,7 +682,9 @@ def run_job(job, workdir, *, max_workers=2, brand_bridge=None):
                            "combine compatible concerns, and select the facts and evidence that support each claim. Do not force a single pain, "
                            "enumerate fixed combinations, or require all preferred variables to appear. Selected trend_references are inspiration only. "
                            "Mandatory compliance rules and approved product claims still apply.")
-            artifact = infer(job, workdir, prompt, context, SCRIPT_SCHEMA if script_mode else STORYBOARD_SCHEMA)
+            script_schema = ORIGINAL_SCRIPT if original else SCRIPT_SCHEMA
+            artifact = infer(job, workdir, prompt + (ORIGINAL_LANGUAGE if original else ""), context,
+                             script_schema if script_mode else STORYBOARD_SCHEMA)
             artifacts = {kind:artifact}
             repair_prohibited_terms(job, workdir, context, artifacts)
             artifact_id = f'{payload["batch_id"]}-{index + 1}'
@@ -689,7 +703,7 @@ def run_job(job, workdir, *, max_workers=2, brand_bridge=None):
                 artifact["language"] = language
             checks = None
             try:
-                checks = audit_artifacts(job, workdir, audit_prompt, context, artifacts, progress)
+                checks = audit_artifacts(job, workdir, audit_prompt + (ORIGINAL_LANGUAGE if original else ""), context, artifacts, progress)
             except (OSError, ValueError, KeyError, subprocess.SubprocessError):
                 output["errors"].append({"item_id":item["item_id"],"code":"self_check_unavailable"})
             revision = digest(artifact)
@@ -700,6 +714,16 @@ def run_job(job, workdir, *, max_workers=2, brand_bridge=None):
                           "artifact_revision":revision,"rule_version":payload["rule_version"],"checks":checks}
             if script_mode:
                 script.update(revision=revision, compliance=report, compliance_failed=not bool(report))
+                if original:
+                    script["pain"] = [script["pain"]] * 2
+                    for key in ("copy", "rationale"):
+                        script[key] = {field:[value, value] for field, value in script[key].items()}
+                    if board is not None:
+                        board["logic"] = {field:[value, value] for field, value in board["logic"].items()}
+                        for scene in board["scenes"]:
+                            for field in ("visual", "purpose"):
+                                scene[field] = [scene[field]] * 2
+                            scene.update(translation="", subtitleTranslation="")
                 if board is not None:
                     board_revision = digest(board)
                     if report:

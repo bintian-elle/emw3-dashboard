@@ -206,7 +206,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     }
   }
 
-  async function prepareParameters() {
+  async function prepareParameters(provider: "grok" | "chatgpt") {
     if (preparing || inProgress || !confirmation) return;
     if (!canManage) {
       setLoginPrompt(count => count + 1);
@@ -219,7 +219,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "confirm_plan", plan: confirmation.plan, request_id: confirmation.id,
+          action: "confirm_plan", plan: confirmation.plan, request_id: confirmation.id, provider,
           original_requirements: confirmation.requirements, original_attachments: confirmation.attachments,
         }),
       });
@@ -561,9 +561,9 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         setNotice(method === "DELETE" ? t(["Variable deleted.", "变量已删除。"]) : t(["Variable saved.", "变量已保存。"]));
         setEditor(null);
       }} />}
-    {confirmation && <ConfirmInternalVideoPlan customer={customer && studio.options?.generationProvider !== "grok"} plan={confirmation.plan} requirements={confirmation.requirements} attachments={confirmation.attachments} t={t} options={studio.options} busy={preparing}
+    {confirmation && <ConfirmInternalVideoPlan plan={confirmation.plan} requirements={confirmation.requirements} attachments={confirmation.attachments} t={t} options={studio.options} busy={preparing}
         error={planError ? t(preparationMessages[planError] ?? ["Could not submit generation. Try again.", "无法提交生成，请重试。"]) : undefined}
         variableLabel={variableLabel} onClose={() => { if (!preparing) setConfirmation(undefined); }}
-        onConfirm={() => void prepareParameters()} />}
+        onConfirm={provider => void prepareParameters(provider)} />}
   </>;
 }

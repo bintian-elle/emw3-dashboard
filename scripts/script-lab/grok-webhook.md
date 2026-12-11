@@ -10,75 +10,58 @@ Send the completed result to `https://public.emw3-dashboard.win/api/script-lab/c
 
 The confirmed request includes `params.original_requirements`, an array of the editor’s original messages in conversation order. `params.original_attachments` contains text attachments as `{ "message_index": 0, "name": "brief.txt", "content": "..." }`. The index is zero-based in `params.original_requirements`. Use the original text and attachments as context alongside `params.plan`. If the original messages conflict with the confirmed plan, follow the confirmed count, variables, constraints and requested items.
 
+For job `a6499883-ae03-441b-aa6f-a592bd035904`, use item ID `a6499883-ae03-441b-aa6f-a592bd035904:1`, language `en-GB` and a 30-second storyboard. This example shows the structure. Replace the illustrative text and checks with the completed script's original English content before sending.
+
 ```json
 {
-  "jobId": "bdacb284-3158-4a32-ab87-015d720f3512",
+  "jobId": "a6499883-ae03-441b-aa6f-a592bd035904",
   "status": "done",
-  "scripts": [
-    {
-      "item_id": "bdacb284-3158-4a32-ab87-015d720f3512:1",
-      "title": ["Where is it mounted?", "它装在哪儿？"],
-      "language": "de",
-      "copy": {
-        "hook": ["Siehst du, wo es sitzt?", "你能看出它装在哪儿吗？"],
-        "body": ["Ich nehme die Lenkerkappe ab und zeige dir den Findhoo 200.", "我打开车把端盖，给你看 Findhoo 200。"],
-        "cta": ["Sieh dir die Montage an.", "看看怎么安装。"]
-      },
-      "rationale": {
-        "context": ["A rider pauses beside a bicycle before commuting.", "通勤者出发前在车旁停下。"],
-        "proof": ["Reveal the actual mounting position.", "拍出实际的安装位置。"],
-        "check": ["Confirm handlebar fit before filming.", "开拍前确认车把适配。"]
-      },
-      "storyboard": {
-        "scenes": [
-          {
-            "startSeconds": 0,
-            "endSeconds": 4,
-            "visual": ["The rider points at the handlebar.", "骑行者指向车把。"],
-            "voiceover": "Siehst du, wo es sitzt?",
-            "translation": "你能看出它装在哪儿吗？",
-            "subtitle": "Wo sitzt es?",
-            "subtitleTranslation": "它装在哪儿？",
-            "visualPrompt": "9:16 at a bike rack, natural daylight, close-up of the handlebar",
-            "purpose": ["Pose the opening question.", "提出开场问题。"]
-          },
-          {
-            "startSeconds": 4,
-            "endSeconds": 30,
-            "visual": ["Remove the end cap, reveal the mounting position, and close on the bike.", "打开端盖展示安装位置，最后用整车画面收尾。"],
-            "voiceover": "Hier sitzt der Findhoo 200. Sieh dir die Montage an.",
-            "translation": "这就是 Findhoo 200 的安装位置。看看怎么安装。",
-            "subtitle": "Montage ansehen",
-            "subtitleTranslation": "查看安装方式",
-            "visualPrompt": "9:16, close-up of the end cap followed by a static wide shot",
-            "purpose": ["Show how it is mounted and close with the CTA.", "展示安装方式并以行动号召收尾。"]
-          }
-        ]
-      },
-      "compliance": {
-        "checks": [
-          {
-            "check_id": "installation-fit",
-            "rule_id": null,
-            "status": "needs_verification",
-            "field_path": "storyboard.scenes[1].visual",
-            "shot_no": 2,
-            "note": "Confirm the handlebar fit on the bike used on set.",
-            "evidence_refs": []
-          }
-        ]
-      }
+  "scripts": [{
+    "item_id": "a6499883-ae03-441b-aa6f-a592bd035904:1",
+    "language": "en-GB",
+    "title": "Wrong Bike, Same Red Cord",
+    "copy": {
+      "hook": "Hang on. That's not mine.",
+      "body": "Ellie reaches towards a bike, stops, and spots the red cord on her own rear rack.",
+      "cta": "See how Findhoo 200 fits."
+    },
+    "rationale": {
+      "context": "A commuter pauses at a crowded station bike rack.",
+      "proof": "Show the distinguishing detail and then the actual mounting position.",
+      "check": "Confirm the handlebar fit before filming."
+    },
+    "storyboard": {
+      "scenes": [{
+        "startSeconds": 0,
+        "endSeconds": 30,
+        "visual": "Start wide on the bike racks, cut to the red cord, then show the mounting position.",
+        "voiceover": "Hang on. That's not mine. There it is. See how Findhoo 200 fits.",
+        "subtitle": "See how Findhoo 200 fits.",
+        "visualPrompt": "9:16, natural daylight, wide station shot followed by close-ups.",
+        "purpose": "Resolve the opening mix-up and demonstrate the installation."
+      }]
+    },
+    "compliance": {
+      "checks": [{
+        "check_id": "installation-fit",
+        "rule_id": null,
+        "status": "needs_verification",
+        "field_path": "storyboard.scenes[0].visual",
+        "shot_no": 1,
+        "note": "Confirm handlebar fit on the bike used on set.",
+        "evidence_refs": []
+      }]
     }
-  ]
+  }]
 }
 ```
 
-- `item_id` comes from the request. Script Lab assigns the candidate ID, batch, revisions, and report version.
-- `title`, `rationale.*`, `visual`, and `purpose` are pairs of `[English, Chinese]`. `copy.*` uses `[target-language text, Chinese translation]`. `language` uses a tag such as `de`, `en`, or `fr`. The storyboard's voiceover and subtitle use that language. The translation fields use Chinese.
-- Use the confirmed plan and item reference variables to write the script. Script Lab copies the combination from the confirmed plan into the candidate. The response does not need `used_elements`. Multiple compatible pain points can appear in one script.
-- Storyboard times are whole seconds, begin at zero, and have no gaps. End at the selected `LEN` duration (for example, 30 seconds for `L30`). With no length selection, use 30 seconds. Send an empty string for silent voiceover or omitted subtitles.
-- Include a single combined compliance report. Each `check_id` is unique within the script. `status` must be `passed`, `failed`, `needs_verification`, or `not_applicable`. Set `rule_id` to the rule ID from `params.rules.active_constraints` or `null`. Use one-based `shot_no` and `null` for a check outside the storyboard. Cite only evidence used.
-- The server also checks prohibited terms from the job's rule snapshot. Repair any failing checks before returning a usable script.
+- Return exactly one script per requested item, with the exact `item_id`. Script Lab assigns the candidate ID, batch, revisions and report version.
+- Use `params.items[].output_language` when supplied, otherwise follow the confirmed market and language. Write all generated text fields in that language as strings. UK uses English, with `language` set to `en-GB` or `en`. Omit `translation` and `subtitleTranslation`. Existing callbacks with legacy two-string pairs are accepted and use the first value.
+- Script Lab copies the combination from the confirmed plan into the candidate. The confirmed-plan response does not need `used_elements`. For older requests without server-provided candidate elements, send `used_elements` as an array of `{ "dimension_code": "...", "value_code": "..." }` matching the given rules.
+- Storyboard times are whole seconds. Start at zero, leave no gaps and end at the selected `LEN` duration, or 30 seconds when unspecified. Send an empty string for silent voiceover or omitted subtitles.
+- Send one combined compliance report containing at least one check. Each `check_id` must be unique. Set `status` to `passed`, `failed`, `needs_verification` or `not_applicable`. Set `rule_id` to a provided active constraint ID or `null`. Use one-based `shot_no` or `null`. Include `field_path` as a string or `null`, a nonempty `note`, and an `evidence_refs` array.
+- The callback also checks the configured prohibited terms. A format error returns 422 with the rejected field and, when applicable, the expected language or storyboard duration. Correct the same job and retry.
 
 Failure example
 

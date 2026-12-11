@@ -41,7 +41,7 @@ export async function enqueueVideoJob(payload: RequestPayload, actor: { email: s
     `INSERT INTO script_lab.video_jobs AS j (id, project_slug, batch_id, mode, requested_by, requested_name, payload, total)
      SELECT $1::uuid, p.slug, $2::uuid, $3, $4, $5, $6::jsonb, $7::int
      FROM script_lab.projects p WHERE p.slug=$8 ${visible(visibility)}
-     ${visibility === "internal" ? "ON CONFLICT (id) DO UPDATE SET payload=j.payload WHERE j.requested_by=excluded.requested_by AND j.payload=excluded.payload" : ""}
+     ON CONFLICT (id) DO UPDATE SET payload=j.payload WHERE j.requested_by=excluded.requested_by AND j.payload=excluded.payload
      RETURNING ${columns}, 0::int AS queue_position, true AS can_cancel`,
     [payload.run_id, payload.batch_id, payload.mode, actor.email, actor.name, JSON.stringify(payload), String(payload.output_count), payload.project_id],
   );

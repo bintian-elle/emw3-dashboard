@@ -1,5 +1,5 @@
 import "server-only";
-
+import { expectedScriptLanguage } from "./script-lab-grok-result";
 import { SCRIPT_LAB_PUBLIC_HOST } from "./script-lab-host";
 import type { ScriptJobKind, ScriptJobStatus } from "./script-lab-provider";
 import { queryScriptLabFor, type ScriptLabVisibility } from "./script-lab-store";
@@ -57,7 +57,21 @@ export async function submitGrokScriptJob(data: Params, actor: Actor, jobId: str
   const key = process.env.GROK_BOT_WEBHOOK_KEY?.trim();
   if (!key || !process.env.SCRIPT_LAB_CALLBACK_SECRET?.trim()) throw new Error("grok_not_configured");
 
-  const params = { ...data, kind: "script", callback_contract: "script-lab-grok-v1" };
+  const { items, rules, excellent_examples, trend_references, ...brief } = data;
+  const outputItems = (items as { item_id: string; fixed_elements?: { dimension_code: string; value_code: string }[] }[]).map(item => ({
+    ...item,
+    output_language: expectedScriptLanguage(item.fixed_elements ?? []),
+  }));
+  const params = {
+    kind: "script", callback_contract: "script-lab-grok-v1",
+    output_instructions: [
+      "Write every generated text field only in the item's output_language (or the confirmed market language). Use plain strings and omit translations.",
+      "POST {jobId,status:'done',scripts:[...]} to callbackUrl. Match the count and copy each item_id exactly.",
+      "Script fields: item_id, language, title, copy:{hook,body,cta}, rationale:{context,proof,check}, storyboard:{scenes:[{startSeconds,endSeconds,visual,voiceover,subtitle,visualPrompt,purpose}]}, compliance:{checks:[{check_id,rule_id,status,field_path,shot_no,note,evidence_refs}]}.",
+      "Storyboard seconds are integers, contiguous from zero through the selected length or 30 seconds. Checks require unique IDs, status passed/failed/needs_verification/not_applicable, nullable rule_id/field_path/shot_no, one-based shot numbers, and an evidence_refs array.",
+    ].join(" "),
+    items: outputItems, ...brief, rules, excellent_examples, trend_references,
+  };
   const [row] = await queryScriptLabFor<{ created: boolean }>(visibility,
     `SELECT script_lab.start_grok_job($1::uuid,$2,$3,$4,$5::jsonb) AS created`,
     [jobId, params.kind, actor.email, actor.name, JSON.stringify(params)],

@@ -82,9 +82,15 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
       }
       const result = await prepareInternalVideoPlan(plan, input.request_id, visibility);
       if (!result.payload) return reply(result, result.error === "project_unavailable" ? 404 : 409);
-      return reply(await submitGrokScriptJob({
-        ...result.payload, plan, original_requirements: requirements, original_attachments: originalAttachments, provider: "grok",
-      }, actor, result.payload.run_id, visibility));
+      const provider = input.provider ?? "grok";
+      if (provider !== "grok" && provider !== "chatgpt") return reply({ error: "invalid_request" }, 400);
+      const payload = {
+        ...result.payload, plan, original_requirements: requirements, original_attachments: originalAttachments,
+        provider, single_language: true,
+      };
+      if (provider === "grok") return reply(await submitGrokScriptJob(payload, actor, payload.run_id, visibility));
+      const job = await enqueueVideoJob(payload, actor, visibility);
+      return job ? reply({ job }, 202) : reply({ error: "project_unavailable" }, 404);
     }
     const ids = input?.selected_rule_ids;
     if (!Array.isArray(ids) || !ids.every(id => typeof id === "string" && videoIdPattern.test(id))) {

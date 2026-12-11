@@ -166,29 +166,29 @@ function GeneratedCandidates({ batch, activeId, path, customer, canReview, t, si
         </div>
       </div>
       <ul className={styles.scriptNames}>{batch.scripts.map(script => <li key={script.id}>
-        <input type="checkbox" aria-label={t(script.pain)} checked={selected.has(script.id)}
+        <input type="checkbox" aria-label={script.pain[0]} checked={selected.has(script.id)}
           onChange={event => setSelected(previous => {
             const next = new Set(previous);
             if (event.target.checked) next.add(script.id); else next.delete(script.id);
             return next;
           })} />
         <Link href={`${path}?${new URLSearchParams({ batch: batch.batch_id, script: script.id })}`} scroll={false}
-          aria-current={script.id === active.id ? "true" : undefined}><strong>{t(script.pain)}{savedExamples.has(script.id) && <ExampleMark t={t} />}</strong></Link>
+          aria-current={script.id === active.id ? "true" : undefined}><strong>{script.pain[0]}{savedExamples.has(script.id) && <ExampleMark t={t} />}</strong></Link>
       </li>)}</ul>
     <section aria-label={t(["Script details", "剧本详情"])}>
       <Card className={`${styles.panel} ${styles.candidateTabPanel}`}>
         <div className={styles.scriptDetailHeader}>
-          <h2>{t(active.pain)}{savedExamples.has(active.id) && <ExampleMark t={t} />}</h2>
+          <h2>{active.pain[0]}{savedExamples.has(active.id) && <ExampleMark t={t} />}</h2>
           {chosen.length === 0 && actions}
         </div>
         <ScriptDetailSections t={t}
           combination={<CombinationTags elements={active.combination} t={t} />}
-          opening={<ScriptCopy copy={active.copy.hook} language={active.language} t={t} />}
+          opening={<ScriptCopy copy={active.copy.hook} language={active.language} />}
           body={<ol className={styles.baselineBody}>
-            <li><ScriptCopy copy={active.copy.body} language={active.language} t={t} /></li>
-            <li><strong>{t(["Closing CTA", "结尾 CTA"])}</strong><ScriptCopy copy={active.copy.cta} language={active.language} t={t} /></li>
+            <li><ScriptCopy copy={active.copy.body} language={active.language} /></li>
+            <li><strong>{t(["Closing CTA", "结尾 CTA"])}</strong><ScriptCopy copy={active.copy.cta} language={active.language} /></li>
           </ol>}
-          storyboard={board ? <SceneTable storyboard={board.storyboard} t={t} />
+          storyboard={board ? <SceneTable storyboard={board.storyboard} t={t} originalOnly />
             : <p className={styles.muted}>{t(["Storyboard pending", "未生成分镜"])}</p>}
           rationale={<CreativeRationale logic={active.rationale} storyboardLogic={board?.storyboard.logic} includeExecution={false} t={t} />}
           sceneExecution={execution.length > 0 && <CombinationTags elements={execution} t={t} />}

@@ -395,9 +395,9 @@ ${file.content}`).join("\n\n")}` : text.trim();
         <section><h3>{t(["Combination elements", "组合元素"])}</h3>
           <p>{script.combination.map(value => t(value.label)).join(" × ")}</p>
         </section>
-        <section><h3>{t(["Opening hook", "开头 Hook"])}</h3><ScriptCopy copy={script.copy.hook} language={script.language} t={t} /></section>
-        <section><h3>{t(["Script text", "剧本正文"])}</h3><ScriptCopy copy={script.copy.body} language={script.language} t={t} /></section>
-        <section><h3>{t(["Closing CTA", "结尾 CTA"])}</h3><ScriptCopy copy={script.copy.cta} language={script.language} t={t} /></section>
+        <section><h3>{t(["Opening hook", "开头 Hook"])}</h3><ScriptCopy copy={script.copy.hook} language={script.language} /></section>
+        <section><h3>{t(["Script text", "剧本正文"])}</h3><ScriptCopy copy={script.copy.body} language={script.language} /></section>
+        <section><h3>{t(["Closing CTA", "结尾 CTA"])}</h3><ScriptCopy copy={script.copy.cta} language={script.language} /></section>
         {board && <StoryboardContent storyboard={board} t={t} />}
       </div> : <p role="status">{unavailable || loaded || demo
         ? t(["This example is unavailable.", "无法读取这个案例。"]) : t(["Loading example…", "正在读取案例…"])}</p>}

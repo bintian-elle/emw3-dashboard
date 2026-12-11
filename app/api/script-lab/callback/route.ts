@@ -54,7 +54,10 @@ export async function POST(request: Request) {
     }
     if (task.kind !== "script") return reply({ error: "unsupported_task" }, 422);
     const result = parseGrokResult(task.params, body);
-    if (!result) return reply({ error: "invalid_result" }, 422);
+    if ("invalid" in result) {
+      const { invalid, ...details } = result;
+      return reply({ error: "invalid_result", field: invalid, ...details }, 422);
+    }
     const rejected = result.errors.length > 0 && !result.scripts.length && !result.storyboards.length;
     await finishGrokJob(body.jobId, rejected ? "no_usable_output" : null, result, undefined, visibility);
     return reply({ accepted: true });

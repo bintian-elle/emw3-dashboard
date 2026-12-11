@@ -498,15 +498,24 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
   </Card>;
 }
 
-export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, options, busy, error, variableLabel, onClose, onConfirm, customer = false }: {
+export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, options, busy, error, variableLabel, onClose, onConfirm }: {
   plan: VideoPlan; requirements: readonly string[]; attachments: readonly OriginalPlanAttachment[]; t: Translate; options?: VideoReferenceOptions; busy: boolean; error?: string; variableLabel: (id: string) => string;
-  onClose: () => void; onConfirm: () => void; customer?: boolean;
+  onClose: () => void; onConfirm: (provider: "grok" | "chatgpt") => void;
 }) {
+  const [provider, setProvider] = useState<"grok" | "chatgpt">("grok");
   const labels = planVariableLabels(plan, variableLabel);
   const selectedReferences = [...plan.exampleIds, ...plan.trendIds].map(id =>
     [...(options?.examples ?? []), ...(options?.trends ?? [])].find(item => item.id === id)).filter((item): item is VideoReferenceOption => Boolean(item));
   return <StudioDialog title={t(["Confirm generation plan", "确认生成计划"])} onClose={onClose}>
     <p>{t([`${planCount(plan.directions)} scripts`, `${planCount(plan.directions)} 条剧本`])}</p>
+    <div className={styles.batchSettings}>
+      <label>{t(["Generate with", "生成引擎"])}
+        <select value={provider} disabled={busy} onChange={event => setProvider(event.target.value === "chatgpt" ? "chatgpt" : "grok")}>
+          <option value="grok">Grok Bot</option>
+          <option value="chatgpt">AI Video</option>
+        </select>
+      </label>
+    </div>
     <dl className={styles.confirmMeta}>
       {plan.personaId && <div><dt>{t(["Persona", "人设"])}</dt><dd>{options?.personas?.find(row => row.id === plan.personaId)?.name ?? t(["Unavailable", "已不可用"])}</dd></div>}
       <div><dt>{t(["Reference variables", "参考变量"])}</dt><dd>{labels.join(" · ") || t(["No variables selected", "本轮未选变量"])}</dd></div>
@@ -520,7 +529,7 @@ export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, o
       </li>)}
     </ul>
     {requirements.length > 0 && <details className={styles.confirmMeta}>
-      <summary>{t(["Original requirements and attachments sent to Grok", "随计划发送给 Grok 的原文和附件"])}</summary>
+      <summary>{t(["Original requirements and attachments", "随计划发送的原文和附件"])}</summary>
       <ol className={styles.originalRequirements}>{requirements.map((text, index) => <li key={index}>
         {text}
         {attachments.filter(file => file.message_index === index).map((file, position) => <p key={position}>
@@ -531,8 +540,8 @@ export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, o
     {error && <p role="alert" className={buttons.error}>{error}</p>}
     <div className={styles.actions}>
       <button className={buttons.secondary} type="button" disabled={busy} onClick={onClose}>{t(["Back to editing", "返回编辑"])}</button>
-      <button className={buttons.primary} type="button" disabled={busy} onClick={onConfirm}>{busy
-        ? t(["Submitting…", "正在提交…"]) : customer ? t(["Confirm and generate", "确认并生成"]) : t(["Confirm and send to Grok", "确认并发送给 Grok"])}</button>
+      <button className={buttons.primary} type="button" disabled={busy} onClick={() => onConfirm(provider)}>{busy
+        ? t(["Submitting…", "正在提交…"]) : t(["Confirm and generate", "确认并生成"])}</button>
     </div>
   </StudioDialog>;
 }

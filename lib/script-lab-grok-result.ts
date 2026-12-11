@@ -22,11 +22,18 @@ const object = (value: unknown): value is RecordValue => Boolean(value) && typeo
 const string = (value: unknown, max = 4000): value is string => typeof value === "string" && !value.includes("\0") && value.length <= max;
 const note = (value: unknown, max?: number): value is string => string(value, max) && !!value.trim();
 const pair = (value: unknown): value is [string, string] => Array.isArray(value) && value.length === 2 && value.every(text => note(text, 12000));
+function originalText(value: unknown): LocalizedText | undefined {
+  const original = pair(value) ? value[0] : value;
+  return note(original, 12000) ? [original, original] : undefined;
+}
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
 function logic(value: unknown): SampleStoryboard["logic"] | undefined {
-  return object(value) && pair(value.context) && pair(value.proof) && pair(value.check)
-    ? { context: value.context, proof: value.proof, check: value.check } : undefined;
+  if (!object(value)) return;
+  const context = originalText(value.context);
+  const proof = originalText(value.proof);
+  const check = originalText(value.check);
+  if (context && proof && check) return { context, proof, check };
 }
 
 function combination(values: unknown, rules: Packet["rules"], fixed: Element[] = [], maxValues = 150): CombinationElement[] | undefined {
@@ -49,11 +56,13 @@ function storyboard(value: unknown, rationale: SampleStoryboard["logic"], langua
   for (const scene of value.scenes) {
     if (!object(scene) || !Number.isInteger(scene.startSeconds) || !Number.isInteger(scene.endSeconds) ||
       scene.startSeconds !== end || typeof scene.endSeconds !== "number" || scene.endSeconds <= end || scene.endSeconds > duration ||
-      !pair(scene.visual) || !pair(scene.purpose) || !string(scene.voiceover) || !string(scene.translation) ||
-      !string(scene.subtitle) || !string(scene.subtitleTranslation) || !note(scene.visualPrompt)) return;
-    scenes.push({ time: `${end}–${scene.endSeconds}s`, visual: scene.visual, purpose: scene.purpose,
-      voiceover: scene.voiceover, translation: scene.translation, subtitle: scene.subtitle,
-      subtitleTranslation: scene.subtitleTranslation, visualPrompt: scene.visualPrompt });
+      !string(scene.voiceover) || !string(scene.subtitle) || !note(scene.visualPrompt)) return;
+    const visual = originalText(scene.visual);
+    const purpose = originalText(scene.purpose);
+    if (!visual || !purpose) return;
+    scenes.push({ time: `${end}–${scene.endSeconds}s`, visual, purpose,
+      voiceover: scene.voiceover, translation: "", subtitle: scene.subtitle,
+      subtitleTranslation: "", visualPrompt: scene.visualPrompt });
     end = scene.endSeconds;
   }
   return end === duration ? { scenes, logic: rationale, language } : undefined;
@@ -98,15 +107,22 @@ function hasProhibitedTerms(value: unknown, rules: ScriptLabRule[]) {
   });
 }
 
+export function expectedScriptLanguage(routing: Element[]) {
+  const locale = routing.find(element => element.dimension_code === "LANG")?.value_code;
+  const market = routing.find(element => element.dimension_code === "MKT")?.value_code;
+  return locale ? languages[locale] ?? locale.toLowerCase() : market && languages[market];
+}
+
 function videoArtifacts(packet: Packet, raw: unknown) {
-  if (!Array.isArray(raw) || raw.length !== packet.items.length) return;
+  if (!Array.isArray(raw) || raw.length !== packet.items.length) return { invalid: "scripts", expected_count: packet.items.length };
   const byItem = new Map(raw.filter(object).map(item => [item.item_id, item]));
   const scripts: GeneratedScript[] = [];
   const storyboards: GeneratedStoryboard[] = [];
   const errors: { item_id: string; code: string }[] = [];
   for (const [index, item] of packet.items.entries()) {
     const output = byItem.get(item.item_id);
-    if (!output) return;
+    const invalid = (field: string) => ({ invalid: field, item_id: item.item_id });
+    if (!output) return invalid("item_id");
     const artifactId = `${packet.batch_id}-${index + 1}`;
     const rationale = logic(output.rationale);
     const elements = item.candidate_combination ?? (item.candidate_elements
@@ -116,19 +132,24 @@ function videoArtifacts(packet: Packet, raw: unknown) {
       ? combination(item.fixed_elements ?? [], packet.rules) : elements;
     const durationCode = routing?.find(element => element.key === "LEN")?.code ?? "L30";
     const duration = /^L\d{1,3}$/.test(durationCode) ? Number(durationCode.slice(1)) : 30;
-    const market = routing?.find(element => element.key === "MKT")?.code;
-    const locale = routing?.find(element => element.key === "LANG")?.code;
-    const expectedLanguage = locale ? languages[locale] ?? locale.toLowerCase() : market && languages[market];
-    if (!rationale || !elements || !string(output.language, 12) || !/^[a-z]{2,3}(?:-[A-Z]{2})?$/.test(output.language) ||
-      (expectedLanguage && output.language.split("-")[0] !== expectedLanguage.split("-")[0])) return;
+    const expectedLanguage = expectedScriptLanguage((routing ?? []).map(element => ({ dimension_code: element.key, value_code: element.code })));
+    if (!rationale) return invalid("rationale");
+    if (!elements) return invalid("used_elements");
+    if (!string(output.language, 12) || !/^[a-z]{2,3}(?:-[A-Z]{2})?$/.test(output.language) ||
+      (expectedLanguage && output.language.split("-")[0] !== expectedLanguage.split("-")[0])) {
+      return { ...invalid("language"), expected_language: expectedLanguage };
+    }
     const board = storyboard(output.storyboard, rationale, output.language, duration);
-    if (packet.include_storyboard && !board) return;
+    if (packet.include_storyboard && !board) return { ...invalid("storyboard.scenes"), expected_duration_seconds: duration };
     const audit = checks(output.compliance, packet.rules, board?.scenes.length ?? 0);
-    if (!audit) return;
-    const copy = object(output.copy) && pair(output.copy.hook) && pair(output.copy.body) && pair(output.copy.cta)
-      ? { hook: output.copy.hook, body: output.copy.body, cta: output.copy.cta } : undefined;
-    const title = output.title;
-    if (!pair(title) || !copy) return;
+    if (!audit) return invalid("compliance.checks");
+    const title = originalText(output.title);
+    if (!title) return invalid("title");
+    const hook = object(output.copy) && originalText(output.copy.hook);
+    const body = object(output.copy) && originalText(output.copy.body);
+    const cta = object(output.copy) && originalText(output.copy.cta);
+    if (!hook || !body || !cta) return invalid("copy");
+    const copy = { hook, body, cta };
     if (hasProhibitedTerms({ title, copy, scenes: board?.scenes }, packet.rules.active_constraints)) {
       errors.push({ item_id: item.item_id, code: "prohibited_terms" });
       continue;
