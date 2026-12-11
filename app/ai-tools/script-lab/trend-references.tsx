@@ -11,10 +11,12 @@ import candidateStyles from "./workbench.module.css";
 
 type Translate = (text: LocalizedText) => string;
 
-const metricNames: Record<string, LocalizedText> = {
+const metricNames = {
+  date: ["Published", "发布日期"],
   views: ["Views", "播放"], likes: ["Likes", "点赞"], comments: ["Comments", "评论"],
   ctr: ["CTR rank", "CTR 排位"], budget: ["Budget", "预算"], volume: ["Search volume", "搜索量"],
-};
+} satisfies Record<string, LocalizedText>;
+const metricLabels: Readonly<Partial<Record<string, LocalizedText>>> = metricNames;
 const metricFormatter = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const names: Record<TrendSource, string> = { tiktok: "TikTok", instagram: "Instagram", google: "Google Trends" };
 const marketNames: Record<typeof trendMarkets[number], LocalizedText> = {
@@ -80,7 +82,7 @@ function WeeklyVideo({ item, t }: { item: TrendItem & { weekly: NonNullable<Tren
     : weekly.platform === "instagram" && instagramPath
       ? `https://www.instagram.com${instagramPath}/embed/` : undefined;
   const views = weekly.performance.match(/([\d,.]+\s*[KMB]?)\s+views\b/i)?.[1];
-  const publicMetrics = ["views", "likes", "comments"].map(label => {
+  const publicMetrics = (["views", "likes", "comments"] as const).map(label => {
     const value = item.metrics.find(metric => metric.label === label)?.value;
     return { label, value: value && /^\d+$/.test(value) ? metricFormatter.format(Number(value)) : (label === "views" ? views : undefined) ?? "—" };
   });
@@ -422,7 +424,7 @@ export function TrendReferences({ customer, canManage, t }: { customer: boolean;
           </div>
           <dl className={styles.metrics}>
             {metrics.slice(0, 3).map(metric => <div key={metric.label}>
-              <dt>{t(metricNames[metric.label] ?? ["Published", "发布日期"])}</dt><dd>{metric.value}</dd>
+              <dt>{t(metricLabels[metric.label] ?? metricNames.date)}</dt><dd>{metric.value}</dd>
             </div>)}
           </dl>
           <CreativeSummary item={item} t={t} />
