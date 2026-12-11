@@ -180,12 +180,17 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
           "I couldn’t match the draft to the available options. Which market, pain point and script count should I use?",
           "这次的方案没能匹配页面上的选项。你想用哪个市场、解决哪个痛点、生成几条剧本？",
         ]) }]);
+      } else if (code === "persona_unavailable") {
+        setChatError(t(["The selected persona is unavailable. Choose a persona and try again.", "当前人设不可用，请选择一个人设后重试。"]));
       } else {
-        setChatError(code === "planner_timeout"
-          ? t(["AI Video timed out. Please resend your last message.", "AI Video 响应超时，请重新发送刚才的需求。"])
-          : code === "persona_unavailable"
-            ? t(["The selected persona is unavailable. Choose a persona and try again.", "当前人设不可用，请选择一个人设后重试。"])
-            : t(["AI Video is unavailable. Your current plan is still here. Please retry.", "AI Video 暂时不可用，当前计划已保留，请重试。"]));
+        const explanation = code === "planner_timeout"
+          ? t(["The creative planner timed out.", "创意提案超时了。"])
+          : t(["The creative planner is temporarily unavailable.", "创意提案服务暂时不可用。"]);
+        const question = t([
+          "Would you like to adjust the market or script count first? You can say “Set market to UK” or “Generate 2 scripts”.",
+          "要不要先确认市场或剧本条数？你可以回复「市场改为英国」或「生成 2 条」。",
+        ]);
+        setMessages([...conversation, { role: "assistant", text: `${explanation} ${question}` }]);
       }
     } finally {
       if (chatController.current === controller) {
