@@ -15,6 +15,7 @@ const metricNames: Record<string, LocalizedText> = {
   views: ["Views", "播放"], likes: ["Likes", "点赞"], comments: ["Comments", "评论"],
   ctr: ["CTR rank", "CTR 排位"], budget: ["Budget", "预算"], volume: ["Search volume", "搜索量"],
 };
+const metricFormatter = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 const names: Record<TrendSource, string> = { tiktok: "TikTok", instagram: "Instagram", google: "Google Trends" };
 const marketNames: Record<typeof trendMarkets[number], LocalizedText> = {
   GB: ["United Kingdom", "英国"],
@@ -79,6 +80,10 @@ function WeeklyVideo({ item, t }: { item: TrendItem & { weekly: NonNullable<Tren
     : weekly.platform === "instagram" && instagramPath
       ? `https://www.instagram.com${instagramPath}/embed/` : undefined;
   const views = weekly.performance.match(/([\d,.]+\s*[KMB]?)\s+views\b/i)?.[1];
+  const publicMetrics = ["views", "likes", "comments"].map(label => {
+    const value = item.metrics.find(metric => metric.label === label)?.value;
+    return { label, value: value && /^\d+$/.test(value) ? metricFormatter.format(Number(value)) : (label === "views" ? views : undefined) ?? "—" };
+  });
   const posted = weekly.performance.match(/\bposted\s+([A-Za-z]{3}\s+\d{1,2})/i)?.[1];
   return <Card className={styles.card}>
     <div className={styles.media}>
@@ -93,17 +98,18 @@ function WeeklyVideo({ item, t }: { item: TrendItem & { weekly: NonNullable<Tren
       {!playing && <div className={styles.badges}><span>{names[weekly.platform]}</span></div>}
     </div>
     <dl className={styles.metrics} title={weekly.performance || undefined}>
-      <div><dt>{t(metricNames.views)}</dt><dd>{views ?? "—"}</dd></div>
-      <div><dt>{t(metricNames.date)}</dt><dd>{posted ?? "—"}</dd></div>
+      {publicMetrics.map(metric => <div key={metric.label}>
+        <dt>{t(metricNames[metric.label])}</dt><dd>{metric.value}</dd>
+      </div>)}
     </dl>
-    <CreativeSummary item={item} t={t} />
+    <CreativeSummary item={item} t={t} titleDetail={posted ? `${t(metricNames.date)} ${posted}` : undefined} />
     <div className={styles.actions}>
       <a href={item.url} target="_blank" rel="noreferrer">{t(["Watch original", "查看原视频"])} <ExternalLink size={13} /></a>
     </div>
   </Card>;
 }
 
-function CreativeSummary({ item, t }: { item: TrendItem; t: Translate }) {
+function CreativeSummary({ item, t, titleDetail }: { item: TrendItem; t: Translate; titleDetail?: string }) {
   const [expanded, setExpanded] = useState(false);
   const [clipped, setClipped] = useState(false);
   const body = useRef<HTMLDivElement>(null);
@@ -126,6 +132,7 @@ function CreativeSummary({ item, t }: { item: TrendItem; t: Translate }) {
 
   return <div className={styles.summary} data-expanded={expanded}>
     <h2 title={item.title}>{item.rank ? `#${item.rank} ` : ""}{item.title}</h2>
+    {titleDetail && <p>{titleDetail}</p>}
     <div>
       <div
         ref={body}

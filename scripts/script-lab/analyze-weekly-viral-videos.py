@@ -6,11 +6,13 @@ from pathlib import Path
 import runpy
 import subprocess
 import tempfile
+from urllib.parse import urlsplit
 
 from trend_video_evidence import valid
 
 ROOT = Path(__file__).resolve().parent
 WORKER = runpy.run_path(str(ROOT / "analyze-video-example.py"))
+PUBLIC_POST = runpy.run_path(str(ROOT / "refresh-weekly-viral-metrics.py"))
 db = WORKER["database"]
 sql_text = WORKER["sql_text"]
 PROMPT = (ROOT / "top-ads-analysis-prompt.txt").read_text().replace("the UK Top Ads", "public short videos")
@@ -22,9 +24,22 @@ def analyze(item):
         raise ValueError("Original post ID does not match")
     with tempfile.TemporaryDirectory(prefix="script-lab-viral-analysis-") as tmp:
         folder = Path(tmp)
-        media = WORKER["public_post_media"](source, folder)
+        try:
+            original = PUBLIC_POST["read_public_post"](source).get("media")
+            safe_media = WORKER["verified_media_url"]({"video": original})
+            if not safe_media and source["platform"] == "tiktok" and isinstance(original, str):
+                parsed = urlsplit(original)
+                if (parsed.scheme == "https" and not parsed.username and not parsed.password
+                        and not parsed.port and (parsed.hostname or "").endswith(".tiktok.com")):
+                    safe_media = original
+            if not safe_media:
+                raise ValueError("Public MP4 link is unavailable")
+            media = WORKER["trend_media"](safe_media, folder)
+        except (OSError, ValueError, KeyError, TypeError):
+            media = WORKER["public_post_media"](source, folder)
         duration, frames = WORKER["sample_file"](media, folder)
         sheet = WORKER["contact_sheet"](frames, folder)
+        print(f"{item['id']}: sampled {len(frames)} frames", flush=True)
         post_id = source["id"]
         output = folder / "result.json"
         for attempt in range(2):
