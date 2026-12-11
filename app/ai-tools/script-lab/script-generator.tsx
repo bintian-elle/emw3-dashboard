@@ -113,7 +113,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const activeDimension = currentGroups.find(group => group.code === dimension);
   const selectedRules = (details ?? []).filter(rule => selected.has(rule.id) && ruleCanBeSelected(rule));
   const studio = useInternalVideoStudio({
-    enabled: !pending, customer, scope: selectionScope, t, trendId, ruleIds: selectedRules.map(rule => rule.id),
+    enabled: !pending, customer, scope: selectionScope, t, trendId, rules: index, ruleIds: selectedRules.map(rule => rule.id),
   });
   const [confirmation, setConfirmation] = useState<{ plan: VideoPlan; id: string }>();
   const [planError, setPlanError] = useState("");

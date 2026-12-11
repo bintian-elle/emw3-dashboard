@@ -295,13 +295,13 @@ def infer(job, workdir, prompt, context, schema, *, effort="medium", planning=Fa
         command = ["codex", "-a", "never", "exec"]
         if internal and not planning:
             command += ["--ignore-user-config"]
-        model = (os.environ.get("AI_VIDEO_PLANNER_MODEL") if planning else
+        model = (os.environ.get("AI_VIDEO_PLANNER_MODEL", "gpt-6-luna") if planning else
                  os.environ.get("AI_VIDEO_MODEL", "gpt-5.6-sol" if internal else "gpt-6.2-sol"))
         if model:
             command += ["--model", model]
         command += ["-c", f'model_reasoning_effort="{effort}"', "--ephemeral", "--sandbox", "read-only",
                    "--skip-git-repo-check", "--output-schema", str(contract), "--output-last-message", str(target), "-"]
-        timeout_seconds = 360 if job else 80
+        timeout_seconds = 360 if job else 45 if planning else 80
         deadline = time.monotonic() + timeout_seconds
         with subprocess.Popen(command, cwd=workdir or folder, stdin=subprocess.PIPE, text=True,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True) as process:

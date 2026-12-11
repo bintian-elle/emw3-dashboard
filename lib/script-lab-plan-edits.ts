@@ -1,4 +1,4 @@
-import type { ScriptLabRule } from "./script-lab-rules";
+import { ruleCanBeSelected, type ScriptLabRule } from "./script-lab-rules";
 import { maxPlannedScripts, parsePlan, type VideoPlan } from "./script-lab-video-plan";
 
 const simpleCounts: Record<string, number> = { 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
@@ -10,11 +10,11 @@ const ukAliases = new Set(["uk", "gb", "united kingdom", "britain", "英国"]);
 
 type DraftEdit = { kind: "plan"; reply: string; plan: VideoPlan } | { kind: "question"; reply: string };
 
-export function directVideoPlanEdit(text: string, draft: VideoPlan, rules: ScriptLabRule[], previousReply?: string): DraftEdit | undefined {
+export function directVideoPlanEdit(text: string, draft: VideoPlan, rules: readonly ScriptLabRule[], previousReply?: string): DraftEdit | undefined {
   const zh = /[\u3400-\u9fff]/.test(text);
   const question = (english: string, chinese: string): DraftEdit => ({ kind: "question", reply: zh ? chinese : english });
   const changes = text.trim().split(/[，,；;。.!！]+/).map(piece => piece.trim()).filter(Boolean);
-  const marketRules = rules.filter(rule => rule.dimension === "MKT");
+  const marketRules = rules.filter(rule => rule.dimension === "MKT" && ruleCanBeSelected(rule));
   let market: ScriptLabRule | undefined;
   let count: number | undefined;
 

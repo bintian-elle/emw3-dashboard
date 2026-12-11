@@ -126,14 +126,14 @@
 
 
 .workspace[data-context-open="false"] { grid-template-columns: minmax(0, 1fr); }
-.chatTools, .contextChips, .quickPrompts { display: flex; flex-wrap: wrap; gap: .4rem; }
+.chatTools, .contextChips { display: flex; flex-wrap: wrap; gap: .4rem; }
 .chatTools { margin-inline-start: auto; justify-content: flex-end; }
-.chatTools button, .contextChips button, .quickPrompts button {
+.chatTools button, .contextChips button {
   display: inline-flex; align-items: center; gap: .35rem; min-height: 2rem;
   padding: .28rem .65rem; border-radius: .55rem; font-size: .78rem;
   border: 1px solid var(--color-border-button-default);
 }
-.chatTools button:hover, .contextChips button:hover, .quickPrompts button:hover { background: var(--color-background-secondary-hover); }
+.chatTools button:hover, .contextChips button:hover { background: var(--color-background-secondary-hover); }
 .chatTools button:disabled { opacity: .55; }
 .chatLog { padding: clamp(.9rem, 2.8vw, 2rem); gap: 1rem; }
 .chatWelcome { min-height: 12rem; align-content: center; max-width: 34rem; margin-inline: auto; text-align: center; }
@@ -141,7 +141,6 @@
 .chatMessage p { padding: .75rem .9rem; line-height: 1.6; }
 .composerDock { display: grid; gap: .55rem; padding: .8rem; border-top: 1px solid var(--color-border-button-default); }
 .contextChips button { background: var(--color-background-secondary-default); font-weight: 650; }
-.quickPrompts button { border-color: transparent; color: var(--color-text-secondary); min-height: 1.75rem; }
 .contextPanel { display: grid; gap: .75rem; padding: 1rem; min-width: 0; }
 .contextSettings { display: grid; align-content: start; gap: .75rem; }
 .contextPanel h2 { font-size: .95rem; font-weight: 680; }
@@ -161,8 +160,8 @@
 @container script-lab-workspace (width < 31rem) {
   .chatHeading { flex-wrap: wrap; }
   .chatTools { justify-content: start; margin-inline-start: 0; }
-  .contextChips, .quickPrompts { flex-wrap: nowrap; overflow: auto; }
-  .contextChips button, .quickPrompts button { flex: none; }
+  .contextChips { flex-wrap: nowrap; overflow: auto; }
+  .contextChips button { flex: none; }
 }
 
 .generationFooter {

@@ -7,6 +7,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { videoExampleUrlInMessage } from "@/lib/script-lab-video-example";
 import type { LocalizedText } from "@/lib/script-lab-project";
+import { directVideoPlanEdit } from "@/lib/script-lab-plan-edits";
+import type { ScriptLabRule } from "@/lib/script-lab-rules";
 import {
   maxPlannedScripts, parsePlan, planCount, sharedExampleReferenceId, sharedTrendReferenceId, videoChatUpload, type VideoChatAttachment,
   type VideoChatMessage, type VideoDirection, type VideoPlan, type VideoReferenceOptions, type VideoReferenceOption,
@@ -23,8 +25,8 @@ type StudioDraft = Omit<VideoPlan, "ruleIds" | "personaId"> & { personaId?: stri
 const noReferences: Selections = { exampleIds: [], trendIds: [] };
 const defaultPersona = { id: "ellie-brooks", name: "Ellie Brooks" };
 
-export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, trendId, t }: {
-  enabled: boolean; customer: boolean; scope: string; ruleIds: string[]; trendId: string | null; t: Translate;
+export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleIds, trendId, t }: {
+  enabled: boolean; customer: boolean; scope: string; rules: readonly ScriptLabRule[]; ruleIds: string[]; trendId: string | null; t: Translate;
 }) {
   const visibility = customer ? "public" : "internal";
   const planEndpoint = customer ? "/script-lab/plan" : "/ai-tools/script-lab/plan";
@@ -134,6 +136,16 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
     setStopped(false);
     setChatError("");
     setSuggestion(undefined);
+    const previous = messages.at(-1);
+    const direct = attachments.length ? undefined : directVideoPlanEdit(text, currentPlan, rules, previous?.role === "assistant" ? previous.text : undefined);
+    if (direct) {
+      setMessages([...conversation, { role: "assistant", text: direct.reply }]);
+      if (direct.kind === "plan") {
+        applyPlan?.(direct.plan);
+        setSuggestion(direct.plan);
+      }
+      return;
+    }
     setThinking(true);
     const controller = new AbortController();
     chatController.current = controller;
@@ -475,12 +487,9 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
     </div>
     <div className={styles.composerDock}>
     <div className={styles.contextChips}>{context}</div>
-    <div className={styles.quickPrompts}>
-      {([["Analyze the selected reference hook", "拆解所选素材的开头钩子"], ["Strengthen the first five seconds", "强化前 5 秒钩子"], ["Suggest a different setting and camera angle", "换一个场景和机位"]] as const).map(prompt => <button key={prompt[0]} type="button" onClick={() => setText(t(prompt))}>{t(prompt)}</button>)}
-    </div>
     <VideoChatComposer text={text} setText={setText} disabled={disabled || studio.thinking} t={t}
       onStop={studio.thinking ? studio.stopPlanning : undefined}
-      placeholder={t(["Describe your brief · @ to choose references", "输入剧本需求 · 输入 @ 选择素材"])} onReferences={onReferences}
+      placeholder={t(["Describe your plan changes · @ to choose references", "输入想调整的规则或计划 · @ 选择素材"])} onReferences={onReferences}
       onSend={(value, files) => {
         followLatest.current = true;
         void studio.talk(value, files, onAdopt);
