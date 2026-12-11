@@ -1,5 +1,4 @@
 """Analyze new Instagram trend videos with the EC2 AI Video agent."""
-import argparse
 from collections import defaultdict
 from html import unescape
 import json
@@ -113,7 +112,4 @@ def main(database):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--internal", action="store_true", help="Analyze additional internal topics")
-    args = parser.parse_args()
-    raise SystemExit(main("emw3_script_lab_internal" if args.internal else "emw3_script_lab"))
+    raise SystemExit(main("emw3_script_lab"))

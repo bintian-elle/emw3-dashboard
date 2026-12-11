@@ -1,7 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLocalScriptLabHost } from "@/lib/script-lab-host";
 import { listInternalVideoReferences, suggestInternalVideoPlan } from "@/lib/script-lab-internal-plan";
-import { hasGrokConfiguration } from "@/lib/script-lab-grok-store";
 import { getVideoActor } from "@/lib/script-lab-video-actor";
 import { parsePlan, videoChatUpload, type VideoChatMessage } from "@/lib/script-lab-video-plan";
 
@@ -14,7 +13,7 @@ export async function getVideoPlan(request: NextRequest, visibility: "public" | 
       return reply({ error: "forbidden" }, 403);
     }
     return reply({ ...await listInternalVideoReferences(visibility),
-      generationProvider: visibility === "public" && !hasGrokConfiguration() ? "chatgpt" : "grok" });
+      generationProvider: "grok" });
 
   } catch {
     return reply({ error: "unavailable" }, 503);

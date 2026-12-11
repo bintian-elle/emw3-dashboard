@@ -8,7 +8,7 @@ import { Card } from "@/components/ui/card";
 import { videoExampleUrlInMessage } from "@/lib/script-lab-video-example";
 import type { LocalizedText } from "@/lib/script-lab-project";
 import {
-  internalExampleReferenceId, maxPlannedScripts, parsePlan, planCount, videoChatUpload, type VideoChatAttachment,
+  maxPlannedScripts, parsePlan, planCount, sharedExampleReferenceId, sharedTrendReferenceId, videoChatUpload, type VideoChatAttachment,
   type VideoChatMessage, type VideoDirection, type VideoPlan, type VideoReferenceOptions, type VideoReferenceOption,
 } from "@/lib/script-lab-video-plan";
 import { parseStored } from "./use-video-jobs";
@@ -28,7 +28,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
 }) {
   const visibility = customer ? "public" : "internal";
   const planEndpoint = customer ? "/script-lab/plan" : "/ai-tools/script-lab/plan";
-  const optionsKey = `script-lab:${visibility}:reference-options:v3`;
+  const optionsKey = `script-lab:${visibility}:reference-options:v4`;
   const storageKey = `script-lab:${visibility}:plan:v1:${scope}`;
   const stored = parseStored<StudioDraft>(useGeneratorStorage(storageKey));
   const draft: StudioDraft = stored ?? { directions: [], ...noReferences };
@@ -44,15 +44,13 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
     : [{ ...defaultDirection, count: Math.min(maxPlannedScripts, Math.max(1, planCount(draft.directions))) }];
   const [invalidCount, setInvalidCount] = useState<number>();
   const cachedOptions = parseStored<VideoReferenceOptions>(useGeneratorStorage(optionsKey));
-  const options = cachedOptions && { ...cachedOptions, examples: cachedOptions.examples.map(option => ({
-    ...option, id: customer ? option.id : internalExampleReferenceId(option.id),
-  })) };
+  const options = cachedOptions;
   const initialPersona = !customer || options?.personas?.some(persona => persona.id === defaultPersona.id)
     ? defaultPersona.id : undefined;
   const personaId = (draft.personaId === undefined ? initialPersona : draft.personaId) ?? undefined;
   function selectedReferences(kind: keyof Selections, available: VideoReferenceOption[] | undefined) {
     if (draft.customReferences?.includes(kind)) {
-      const ids = kind === "exampleIds" && !customer ? draft[kind].map(internalExampleReferenceId) : draft[kind];
+      const ids = draft[kind].map(kind === "exampleIds" ? sharedExampleReferenceId : sharedTrendReferenceId);
       return available ? ids.filter(id => available.some(option => option.id === id)) : ids;
     }
     if (kind === "exampleIds") return available?.map(option => option.id) ?? [];

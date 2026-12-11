@@ -11,7 +11,7 @@ export function listExamples(visibility: "public" | "internal", localTimeout?: n
   return queryScriptLabFor<{ batch_id: string; script_id: string; title: [string, string]; saved_at: string; video: VideoExample | null; manual: ManualExample | null }>(visibility,
     `SELECT substr(e.batch_id,9) AS batch_id, e.script_id, coalesce(v.details->'title', e.note::jsonb->'title', e.note::jsonb) AS title, e.reviewed_at AS saved_at, ${details} AS video, e.note::jsonb->'manual' AS manual
      FROM (SELECT DISTINCT ON (batch_id,script_id) * FROM script_lab.script_reviews
-           WHERE project_slug='biceek' AND batch_id LIKE 'example:%' ORDER BY batch_id,script_id,id DESC) e
+           WHERE project_slug='biceek' AND batch_id LIKE 'example:%' ORDER BY batch_id,script_id,reviewed_at DESC,id DESC) e
      JOIN script_lab.projects p ON p.slug=e.project_slug
      LEFT JOIN script_lab.video_examples v ON v.project_slug=e.project_slug
        AND e.batch_id='example:' || $1 AND v.video_id=e.script_id

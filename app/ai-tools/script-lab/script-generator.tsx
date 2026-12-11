@@ -60,7 +60,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const jobs = useVideoJobs(customer, !pending, canManage ? selectionScope : undefined);
   const stopEndpoint = canManage ? videoEndpoint(customer) : undefined;
   const job = jobs.find(item => item.id === latestJobId) ?? (submitted?.id === latestJobId ? submitted : undefined)
-    ?? (!customer && latestJobId === null ? jobs.filter(item => item.mode === "script" && item.is_mine)
+    ?? (latestJobId === null ? jobs.filter(item => item.mode === "script" && item.is_mine)
       .sort((a, b) => Date.parse(b.submitted_at) - Date.parse(a.submitted_at))[0] : undefined);
   const inProgress = grokId ? !grokOutcome && (!job || job.status === "running")
     : job?.status === "queued" || job?.status === "running";

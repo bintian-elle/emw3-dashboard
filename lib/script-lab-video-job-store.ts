@@ -52,7 +52,7 @@ export function listVideoJobs(visibility: Visibility, email?: string) {
   return queryScriptLabFor<VideoJob>(visibility,
     `SELECT ${columns}, ${position},
         (j.status IN ('queued','running','grok_pending') AND lower(j.requested_by)=lower($1)) AS can_cancel
-        ${visibility === "internal" ? ", (lower(j.requested_by)=lower($1)) AS is_mine" : ""}
+        , (lower(j.requested_by)=lower($1)) AS is_mine
       FROM script_lab.video_jobs j JOIN script_lab.projects p ON p.slug=j.project_slug
       WHERE p.slug='biceek' ${visible(visibility)}
       ORDER BY (j.status IN ('queued','running','grok_pending')) DESC, j.submitted_at DESC LIMIT 100`,

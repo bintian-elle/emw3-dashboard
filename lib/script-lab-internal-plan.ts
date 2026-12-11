@@ -10,11 +10,12 @@ import { ruleCanBeSelected } from "./script-lab-rules";
 import { loadScriptLabProject, type ScriptLabVisibility } from "./script-lab-store";
 import type { TrendItem } from "./script-lab-trends";
 import { loadTrendFeed } from "./script-lab-trend-store";
-import { parsePlan, planCount, type VideoChatMessage, type VideoPlan } from "./script-lab-video-plan";
+import { parsePlan, planCount, sharedExampleReferenceId, type VideoChatMessage, type VideoPlan } from "./script-lab-video-plan";
 
 const routingDimensions = new Set(["MKT", "LANG", "PLT", "LEN"]);
 const marketLanguages: Record<string, string[]> = { DE: ["DE"], NL: ["NL"], FR: ["FR"], EN: ["EN"], CH: ["DE", "FR", "IT"], ES: ["ES"], IT: ["IT"] };
-const examplePrefix = (visibility: ScriptLabVisibility) => `${visibility}:`;
+const examplePrefix = "biceek:";
+
 
 function isScriptTrend(item: TrendItem): boolean {
   if (item.source === "google") return Boolean(item.searchAnalysis?.scriptUse?.some(text => text.trim()));
@@ -23,11 +24,11 @@ function isScriptTrend(item: TrendItem): boolean {
 }
 
 export async function listInternalVideoReferences(visibility: ScriptLabVisibility = "internal") {
-  const [examples, feed, personas] = await Promise.all([listExamples(visibility), loadTrendFeed(visibility === "internal"), loadPersonaExamples(visibility)]);
+  const [examples, feed, personas] = await Promise.all([listExamples(visibility), loadTrendFeed(), loadPersonaExamples(visibility)]);
   return {
     personas: personas.map(({ id, profile }) => ({ id, name: profile.character.name })),
     examples: examples.filter(row => !row.video || row.video.analysis).map(row => ({
-      id: `${examplePrefix(visibility)}${exampleReferenceKey(row.batch_id, row.script_id)}`,
+      id: `${examplePrefix}${exampleReferenceKey(row.batch_id, row.script_id)}`,
       title: row.title[1] || row.title[0],
       detail: row.video ? "Biceek" : "Script Lab", source: "example" as const,
     })),
@@ -40,11 +41,11 @@ export async function listInternalVideoReferences(visibility: ScriptLabVisibilit
 }
 
 async function loadReferences(plan: Pick<VideoPlan, "exampleIds" | "trendIds">, visibility: ScriptLabVisibility) {
-  const prefix = examplePrefix(visibility);
-  const keys = new Set(plan.exampleIds.filter(key => key.startsWith(prefix)).map(key => key.slice(prefix.length)));
+  const keys = new Set(plan.exampleIds.map(sharedExampleReferenceId)
+    .filter(key => key.startsWith(examplePrefix)).map(key => key.slice(examplePrefix.length)));
   const [examples, feed] = await Promise.all([
     keys.size ? loadExampleReferences(visibility, keys) : [],
-    plan.trendIds.length ? loadTrendFeed(visibility === "internal") : null,
+    plan.trendIds.length ? loadTrendFeed() : null,
   ]);
   const trends = (feed?.items ?? []).filter(item => isScriptTrend(item) && plan.trendIds.includes(item.id)).map(item => ({
     title: item.title, source: item.source, market: item.market, url: item.url,

@@ -15,8 +15,12 @@ export function planCount(directions: VideoDirection[]) {
   return directions.reduce((total, direction) => total + direction.count, 0);
 }
 
-export function internalExampleReferenceId(id: string) {
-  return id.replace(/^public:/, "internal:");
+export function sharedExampleReferenceId(id: string) {
+  return id.replace(/^(?:internal|public):/, "biceek:");
+}
+
+export function sharedTrendReferenceId(id: string) {
+  return id.replace(/^instagram:bikecommuting:(\d+)$/, "instagram:$1");
 }
 
 export function parsePlan(input: unknown): VideoPlan | null {
@@ -33,7 +37,7 @@ export function parsePlan(input: unknown): VideoPlan | null {
     ids(direction.ruleIds, 100))) return null;
   if (planCount(directions) > maxPlannedScripts) return null;
   if (personaId !== undefined && (typeof personaId !== "string" || !/^[a-z0-9][a-z0-9-]{0,79}$/.test(personaId))) return null;
-  return { ruleIds, exampleIds: [...new Set(exampleIds.map(internalExampleReferenceId))], trendIds, ...(personaId ? { personaId } : {}),
+  return { ruleIds, exampleIds: [...new Set(exampleIds.map(sharedExampleReferenceId))], trendIds: [...new Set(trendIds.map(sharedTrendReferenceId))], ...(personaId ? { personaId } : {}),
     directions: directions.map(({title, brief, count, ruleIds}) => ({
     title: title.trim(), brief: brief.trim(), count, ruleIds,
   })) };

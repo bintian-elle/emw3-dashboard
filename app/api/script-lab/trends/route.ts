@@ -7,7 +7,7 @@ export async function GET(request: Request) {
     if (internal && !await getVideoActor("internal", request.headers.get("host") ?? "")) {
       return Response.json({ error: "forbidden" }, { status: 403 });
     }
-    return Response.json(await loadTrendFeed(internal), { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json(await loadTrendFeed(), { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return Response.json({ error: "trend_feed_unavailable" }, { status: 503 });
   }

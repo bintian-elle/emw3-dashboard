@@ -7,7 +7,7 @@ import { prepareScriptLabVideoRequest } from "./script-lab-video-request";
 import { prepareInternalVideoPlan } from "./script-lab-internal-plan";
 import { parsePlan } from "./script-lab-video-plan";
 import { loadTrendReference } from "./script-lab-trend-store";
-import { finishGrokJob, hasGrokConfiguration, isGrokDispatchError, submitGrokScriptJob } from "./script-lab-grok-store";
+import { finishGrokJob, isGrokDispatchError, submitGrokScriptJob } from "./script-lab-grok-store";
 
 export async function prepareVideoRequest(request: NextRequest, visibility: "public" | "internal") {
   const headers = { "Cache-Control": "private, no-store" };
@@ -47,10 +47,6 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
       }
       const result = await prepareInternalVideoPlan(plan, input.request_id, visibility);
       if (!result.payload) return reply(result, result.error === "project_unavailable" ? 404 : 409);
-      if (visibility === "public" && !hasGrokConfiguration()) {
-        const job = await enqueueVideoJob(result.payload, actor, visibility);
-        return job ? reply({ job }, 202) : reply({ error: "project_unavailable" }, 404);
-      }
       return reply(await submitGrokScriptJob({
         ...result.payload, plan, provider: "grok",
       }, actor, result.payload.run_id, visibility));

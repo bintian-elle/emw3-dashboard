@@ -42,18 +42,13 @@ function resolveWebhook(personaId: string | undefined) {
   const name = personaId ?? "default";
   const address = Object.hasOwn(urls, name) ? urls[name] : undefined;
   const webhook = typeof address === "string" && address.trim() ? address.trim()
-    : personaId ? undefined : process.env.GROK_BOT_WEBHOOK_URL?.trim();
+    : personaId ? undefined : typeof urls["ellie-brooks"] === "string" ? urls["ellie-brooks"].trim() : process.env.GROK_BOT_WEBHOOK_URL?.trim();
   if (!webhook) throw new Error(personaId ? "persona_webhook_not_configured" : "grok_not_configured");
   let url: URL;
   try { url = new URL(webhook); } catch { throw new Error("grok_not_configured"); }
   const local = process.env.NODE_ENV === "development" && url.protocol === "http:" && url.hostname === "127.0.0.1";
   if ((!local && url.protocol !== "https:") || url.username || url.password) throw new Error("grok_not_configured");
   return url;
-}
-
-export function hasGrokConfiguration() {
-  return Boolean(process.env.GROK_BOT_WEBHOOK_KEY?.trim() && process.env.SCRIPT_LAB_CALLBACK_SECRET?.trim() &&
-    (process.env.GROK_BOT_WEBHOOK_URLS?.trim() || process.env.GROK_BOT_WEBHOOK_URL?.trim()));
 }
 
 export async function submitGrokScriptJob(data: Params, actor: Actor, jobId: string, visibility: ScriptLabVisibility = "internal") {
@@ -73,7 +68,7 @@ export async function submitGrokScriptJob(data: Params, actor: Actor, jobId: str
     return { jobId, status: "pending" as const };
   }
 
-  const callbackUrl = `https://${SCRIPT_LAB_PUBLIC_HOST}/api/script-lab/callback${visibility === "public" ? "?workspace=customer" : ""}`;
+  const callbackUrl = `https://${SCRIPT_LAB_PUBLIC_HOST}/api/script-lab/callback`;
   try {
     const response = await fetch(url, {
       method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12_000),

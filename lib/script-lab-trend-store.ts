@@ -1,6 +1,6 @@
 import "server-only";
 
-import { queryScriptLab, queryScriptLabFor } from "./script-lab-store";
+import { queryScriptLab } from "./script-lab-store";
 import { type TrendFeed, type TrendItem } from "./script-lab-trends";
 
 const hour = 3_600_000;
@@ -14,17 +14,15 @@ function searchVolume(item: TrendItem): number {
   return Number(match[1]) * (unit === "M" ? 1_000_000 : unit === "K" ? 1_000 : 1);
 }
 
-export async function loadTrendFeed(internal = false): Promise<TrendFeed> {
+export async function loadTrendFeed(): Promise<TrendFeed> {
   const rows = await queryScriptLab<{ item: TrendItem; checked_at: string }>(
-    "SELECT item, checked_at FROM script_lab.trend_references WHERE expires_at > now() ORDER BY checked_at DESC, id LIMIT 500",
+    `SELECT item, checked_at FROM script_lab.trend_references t WHERE expires_at > now()
+      AND (item->>'source' <> 'instagram' OR EXISTS (
+        SELECT 1 FROM script_lab.instagram_topics h WHERE t.item->>'hashtag' = '#' || h.hashtag
+      ))
+      ORDER BY checked_at DESC, id LIMIT 500`,
     [], 18000,
   );
-  if (internal) {
-    const shared = rows.filter(row => row.item.source !== "instagram");
-    rows.splice(0, rows.length, ...shared, ...await queryScriptLabFor<{ item: TrendItem; checked_at: string }>("internal",
-      "SELECT item, checked_at FROM script_lab.trend_references t WHERE expires_at > now() AND t.item->>'source' = 'instagram' AND EXISTS (SELECT 1 FROM script_lab.instagram_topics h WHERE t.item->>'hashtag' = '#' || h.hashtag) ORDER BY checked_at DESC, id LIMIT 500",
-    ));
-  }
   const now = Date.now();
   const recent = (item: TrendItem, hours: number) => {
     const published = Date.parse(item.publishedAt ?? "");

@@ -216,14 +216,14 @@ async function handleGeneratedReview(
     let job;
     let grok;
     if (regenerating) {
-      const provider = visibility === "internal" ? parseScriptLabProvider(body.provider) : "chatgpt";
+      const provider = parseScriptLabProvider(body.provider);
       if (!provider) return reply({ error: "invalid_request" }, 400);
       if (!author) return reply({ error: "forbidden" }, 403);
       const packet = await prepareScriptLabVideoRequest({
         sourceScript: script, sourceBatchId: batch.batch_id, sourceRevision: script.revision, reviewNote: note,
       }, visibility);
       if (!packet.payload) return reply(packet, 409);
-      const source = visibility === "internal" ? await loadVideoSourcePayload(batch.batch_id, visibility) : undefined;
+      const source = await loadVideoSourcePayload(batch.batch_id, visibility);
       const priorPersona = source?.persona;
       const currentPersona = priorPersona && typeof priorPersona === "object" && "id" in priorPersona && typeof priorPersona.id === "string"
         ? await loadScriptPersona(priorPersona.id) : undefined;
@@ -231,7 +231,7 @@ async function handleGeneratedReview(
       if (provider === "grok") {
         grok = await submitGrokScriptJob({ ...payload, provider,
           items: payload.items.map(item => ({ ...item, candidate_combination: script.combination })),
-        }, author, payload.run_id);
+        }, author, payload.run_id, visibility);
       }
       else {
         job = await enqueueVideoJob(payload, author, visibility);

@@ -91,7 +91,7 @@ Failure example
 
 ## Configuration
 
-Apply `sql/script-lab/grok-jobs.sql` to `emw3_script_lab_internal`. Configure `GROK_BOT_WEBHOOK_URLS` and `GROK_BOT_WEBHOOK_KEY` on the internal Dashboard server. Configure `SCRIPT_LAB_CALLBACK_SECRET` on the submission server and callback server. All Bots sign callbacks with that same secret. Keep these values out of browser bundles.
+Apply `sql/script-lab/grok-jobs.sql` to `emw3_script_lab`, the shared Biceek workspace. Configure the same `GROK_BOT_WEBHOOK_URLS` and `GROK_BOT_WEBHOOK_KEY` on both app servers. Configure `SCRIPT_LAB_CALLBACK_SECRET` on the submission server and callback server. All Bots sign callbacks with that same secret. Keep these values out of browser bundles.
 
 Set `GROK_BOT_WEBHOOK_URLS` to a JSON object keyed by the shared persona's database ID. Use `default` for scripts without a selected persona. An existing `GROK_BOT_WEBHOOK_URL` can still serve as the default during migration.
 

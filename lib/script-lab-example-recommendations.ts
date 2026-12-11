@@ -19,7 +19,7 @@ export async function recommendExamples(message: string, signal: AbortSignal, vi
         SELECT 1 FROM LATERAL (
           SELECT decision FROM script_lab.script_reviews e
           WHERE e.project_slug='biceek' AND e.batch_id='example:' || j.batch_id::text AND e.script_id=s->>'id'
-          ORDER BY e.id DESC LIMIT 1
+          ORDER BY e.reviewed_at DESC, e.id DESC LIMIT 1
         ) latest WHERE decision='approved'
       )
     ORDER BY j.finished_at DESC, j.id DESC, s->>'id' LIMIT 60

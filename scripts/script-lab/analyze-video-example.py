@@ -24,7 +24,7 @@ INSTAGRAM_CONFIG = Path.home() / "work/anc-data-tools/.local/secrets/instagram/b
 YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
-WORKSPACE_DATABASE = "emw3_script_lab_internal"
+WORKSPACE_DATABASE = "emw3_script_lab"
 
 
 def database(sql, database_name=None):
@@ -439,13 +439,9 @@ def completed_detail(detail, metadata, metrics, error, title=None):
 
 
 def main():
-    global WORKSPACE_DATABASE
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", help="Verify one canonical link or YouTube ID without writing results")
-    parser.add_argument("--customer", action="store_true")
     args = parser.parse_args()
-    if args.customer:
-        WORKSPACE_DATABASE = "emw3_script_lab"
     if args.check and args.check.startswith("https://"):
         source = source_from_url(args.check)
         job = {"id": source["key"], "video": {"source": source}}
