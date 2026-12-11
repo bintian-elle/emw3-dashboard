@@ -46,6 +46,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const detailsReady = details !== null;
   const canEdit = !pending && detailsReady;
 
+  const [chatVersion, setChatVersion] = useState(0);
   const [loginPrompt, setLoginPrompt] = useState(0);
   const [editor, setEditor] = useState<RuleEditorInput | "dimension" | null>(null);
   const [notice, setNotice] = useState("");
@@ -404,7 +405,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
 
   return <>
       <div className={studioStyles.workspace} data-context-open={contextOpen}>
-        <InternalVideoChat studio={studio} t={t} disabled={!canEdit || preparing || inProgress || (customer && !canManage)}
+        <InternalVideoChat key={chatVersion} freshConversation={chatVersion > 0} studio={studio} t={t} disabled={!canEdit || preparing || inProgress || (customer && !canManage)}
           variableLabel={variableLabel} onAdopt={plan => {
             adoptPlan(plan);
             if (resultUrl) writeGeneratorStorage(jobKey, "");
@@ -412,7 +413,13 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
           activity={<div className={studioStyles.activity}>{preview}{resultUrl && jobActivity}</div>}
           tools={<>
             <button type="button" onClick={() => setContextDialog("history")}>{t(["History", "历史记录"])}</button>
-            <button type="button" disabled={studio.thinking || preparing || inProgress} onClick={studio.newConversation}><Plus size={15} />{t(["New chat", "新建对话"])}</button>
+            <button type="button" disabled={preparing} onClick={() => {
+              studio.newConversation();
+              setConfirmation(undefined);
+              setPlanError("");
+              if (!inProgress) writeGeneratorStorage(jobKey, "");
+              setChatVersion(version => version + 1);
+            }}><Plus size={15} />{t(["New chat", "新建对话"])}</button>
             <button type="button" aria-expanded={contextOpen} onClick={() => setContextOpen(open => !open)}>{t(["Context", "上下文"])}</button>
           </>}
           context={<>

@@ -28,7 +28,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
 }) {
   const visibility = customer ? "public" : "internal";
   const planEndpoint = customer ? "/script-lab/plan" : "/ai-tools/script-lab/plan";
-  const optionsKey = `script-lab:${visibility}:reference-options:v4`;
+  const optionsKey = `script-lab:${visibility}:reference-options:v5`;
   const storageKey = `script-lab:${visibility}:plan:v1:${scope}`;
   const stored = parseStored<StudioDraft>(useGeneratorStorage(storageKey));
   const draft: StudioDraft = stored ?? { directions: [], ...noReferences };
@@ -53,9 +53,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
       const ids = draft[kind].map(kind === "exampleIds" ? sharedExampleReferenceId : sharedTrendReferenceId);
       return available ? ids.filter(id => available.some(option => option.id === id)) : ids;
     }
-    if (kind === "exampleIds") return available?.map(option => option.id) ?? [];
-    return available?.filter(option => option.source !== "tiktok" || option.id === trendId)
-      .map(option => option.id) ?? (trendId ? [trendId] : []);
+    return available?.map(option => option.id) ?? (kind === "trendIds" && trendId ? [trendId] : []);
   }
   const exampleIds = selectedReferences("exampleIds", options?.examples);
   const trendIds = selectedReferences("trendIds", options?.trends);
@@ -68,8 +66,9 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
   const setMessages = (next: VideoChatMessage[]) => writeGeneratorStorage(messageKey, JSON.stringify(next));
   function archiveConversation() {
     if (!messages.length) return;
+    const at = new Date().toISOString();
     writeGeneratorStorage(historyKey, JSON.stringify([
-      { id: crypto.randomUUID(), at: new Date().toISOString(), messages, plan: currentPlan }, ...history,
+      { id: globalThis.crypto?.randomUUID?.() ?? at, at, messages, plan: currentPlan }, ...history,
     ].slice(0, 25)));
   }
   const [suggestion, setSuggestion] = useState<VideoPlan>();
@@ -129,6 +128,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
           method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "submit_video_example", url: videoUrl }),
         });
+        if (controller.signal.aborted) return;
         if (!response.ok) {
           setChatError(t(["Could not add the video. Check the link and try again.", "视频未能加入案例库，请检查链接后重试。"]));
           return;
@@ -148,6 +148,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
         body: JSON.stringify({ messages: conversation.slice(attachments.length || conversation.some(entry => entry.attachments?.length) ? -7 : -21), plan: proposal }),
       });
       const result = await response.json() as { plan?: VideoPlan; reply?: string; error?: string };
+      if (controller.signal.aborted) return;
       if (!response.ok) throw new Error(result.error ?? "planner_unavailable");
       if (!result.plan || !result.reply) throw new Error("invalid_ai_plan");
       setMessages([...conversation, { role: "assistant", text: result.reply }]);
@@ -182,8 +183,13 @@ export function useInternalVideoStudio({ enabled, customer, scope, ruleIds, tren
     },
     messages, thinking, chatError, talk, suggestionPlan, history,
     newConversation() {
+      chatController.current?.abort();
+      chatController.current = null;
+      setThinking(false);
       archiveConversation();
       setMessages([]);
+      save({ ...currentPlan, directions: [defaultDirection] });
+      setInvalidCount(undefined);
       setSuggestion(undefined);
       setChatError("");
     },
@@ -212,11 +218,13 @@ export function StudioDialog({ title, onClose, children, wide }: { title: string
   </Dialog.Root>;
 }
 
-const trendSourceLabels = { tiktok: "TikTok", instagram: "Instagram", google: "Google Trends" } as const;
+const trendSourceLabels = {
+  tiktok: ["Popular videos", "热门视频"], instagram: ["Instagram", "Instagram"], google: ["Google Trends", "Google Trends"],
+} satisfies Record<"tiktok" | "instagram" | "google", LocalizedText>;
 
 export function VideoReferenceTitle({ option, t }: { option: VideoReferenceOption; t: Translate }) {
   const label = option.source === "example" ? t(["Excellent example", "优秀案例"])
-    : trendSourceLabels[option.source];
+    : t(trendSourceLabels[option.source]);
   return <span className={styles.referenceTitle}>
     <strong>{option.title}</strong>
     <Badge className={styles.referenceBadge} data-source={option.source}>{label}</Badge>
@@ -233,7 +241,7 @@ export function InternalVideoReferences({ studio, t, onClose }: { studio: Studio
     const options = group.options;
     if (!options) return <p role="status" className={styles.muted}>{studio.failed
       ? t(["References unavailable.", "暂时无法读取参考素材。"]) : t(["Loading references…", "正在读取参考素材…"])}</p>;
-    const matching = options.filter(option => `${option.title} ${option.detail} ${option.source === "example" ? "" : trendSourceLabels[option.source]}`.toLowerCase().includes(query.trim().toLowerCase()));
+    const matching = options.filter(option => `${option.title} ${option.detail} ${option.source === "example" ? "" : trendSourceLabels[option.source].join(" ")}`.toLowerCase().includes(query.trim().toLowerCase()));
     const missing = studio[group.key].filter(id => !options.some(option => option.id === id));
     return <div className={styles.referenceList}>
       {!matching.length && <p className={styles.muted}>{t(["No matching references.", "没有匹配的素材。"])}</p>}
@@ -256,7 +264,8 @@ export function InternalVideoReferences({ studio, t, onClose }: { studio: Studio
         <div className={styles.referenceSectionHeading}>
           <h3>{group.name} · {studio[group.key].length}</h3>
           {group.key === "trendIds" && <div className={styles.trendSelectAll} role="group" aria-label={t(["Select trends by source", "按来源全选趋势"])}>
-            {Object.entries(trendSourceLabels).map(([source, label]) => {
+            {Object.entries(trendSourceLabels).map(([source, names]) => {
+              const label = t(names);
               const all = group.options?.filter(option => option.source === source) ?? [];
               const count = all.filter(option => studio.trendIds.includes(option.id)).length;
               return <label key={source}>
@@ -374,8 +383,8 @@ export function VideoChatComposer({ text, setText, disabled, t, placeholder, onR
   </>;
 }
 
-export function InternalVideoChat({ studio, t, disabled, onAdopt, onReview, variableLabel, context, activity, onReferences, tools }: {
-  studio: Studio; t: Translate; disabled: boolean; onAdopt: (plan: VideoPlan) => void; onReview: (plan: VideoPlan) => void;
+export function InternalVideoChat({ studio, t, disabled, freshConversation, onAdopt, onReview, variableLabel, context, activity, onReferences, tools }: {
+  studio: Studio; t: Translate; disabled: boolean; freshConversation: boolean; onAdopt: (plan: VideoPlan) => void; onReview: (plan: VideoPlan) => void;
   variableLabel: (id: string) => string;
   context: ReactNode; activity: ReactNode; tools: ReactNode; onReferences: () => void;
 }) {
@@ -399,7 +408,9 @@ export function InternalVideoChat({ studio, t, disabled, onAdopt, onReview, vari
         followLatest.current = scrollHeight - scrollTop - clientHeight < 32;
       }}>
       {!studio.messages.length && <div className={styles.chatWelcome}>
-        <p>{t(["What videos would you like to make?", "你想做什么样的视频？"])}</p>
+        <p role={freshConversation ? "status" : undefined}>{freshConversation
+          ? t(["New conversation started", "已开启新对话"])
+          : t(["What videos would you like to make?", "你想做什么样的视频？"])}</p>
         <span>{t(["Share your audience, ideas, or target script count to draft a plan.", "告诉我目标人群、想用的创意或剧本条数。"])}</span>
       </div>}
       {studio.messages.map((message, index) => <div className={styles.chatMessage} data-role={message.role} key={index}>

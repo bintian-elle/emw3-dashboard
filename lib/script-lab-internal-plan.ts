@@ -34,7 +34,7 @@ export async function listInternalVideoReferences(visibility: ScriptLabVisibilit
       detail: row.video ? "Biceek" : "Script Lab", source: "example" as const,
     })),
     trends: feed.items.filter(isScriptTrend).map(({ id, title, source, market, kind, rank, publishedAt, observedAt, weekly }) => ({
-      id, title, source: weekly?.platform ?? source, detail: [weekly?.batch, weekly?.category, market,
+      id, title, source, detail: [weekly?.platform === "instagram" ? "Instagram" : weekly ? "TikTok" : undefined, weekly?.category, market,
         kind === "ad" ? "Top Ads" : undefined, rank != null ? `#${rank}` : undefined, (publishedAt ?? observedAt)?.slice(0, 10)]
         .filter(Boolean).join(" · "),
     })),
