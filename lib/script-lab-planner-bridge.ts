@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { codexBridgeConfiguration, type BridgeAttachment } from "./codex-bridge";
+import type { BridgeAttachment } from "./codex-bridge";
+import { codexBridgeConfiguration } from "./codex-bridge-config";
 
 type PlannerJob = {
   job_id: string;

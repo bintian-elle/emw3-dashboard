@@ -7,6 +7,9 @@ import type { SiteUser } from "@/lib/site-auth";
 import { askConversation, persistentConversationsEnabled } from "@/lib/ai-conversation";
 import { bilingualInsightJobId } from "@/lib/ai-insight-job";
 import { readEdmInsightPrompt } from "@/lib/ai-insight-prompt";
+import { codexBridgeConfiguration, CodexBridgeError } from "./codex-bridge-config";
+
+export { codexBridgeConfiguration, CodexBridgeError } from "./codex-bridge-config";
 
 type BridgeMode="bilingual_insights"|"insights"|"question"|"suggested_questions";
 type BridgeStatus="queued"|"running"|"completed"|"failed"|"cancelled";
@@ -17,9 +20,6 @@ type InsightResult={headline:string;executive_summary:string;performance_status:
 type QuestionResult={answer_markdown:string};
 export type BridgeAttachment={kind:"image"|"text";name:string;mime_type:string;data?:string;text?:string};
 
-export class CodexBridgeError extends Error{
- constructor(message:string,public code="bridge_error"){super(message);this.name="CodexBridgeError"}
-}
 export class AiJobPending extends Error{
  constructor(public status:string){super('AI analysis is queued or running.');}
 }
@@ -29,14 +29,6 @@ const wait=(milliseconds:number,signal?:AbortSignal)=>new Promise<void>((resolve
  const timer=setTimeout(()=>{signal?.removeEventListener("abort",onAbort);resolve()},milliseconds);
  if(signal){if(signal.aborted)return onAbort();signal.addEventListener("abort",onAbort,{once:true})}
 });
-
-export function codexBridgeConfiguration(){
- const baseUrl=process.env.CODEX_BRIDGE_URL?.trim().replace(/\/$/,"");
- const apiKey=process.env.CODEX_BRIDGE_API_KEY?.trim();
- if(!baseUrl||!apiKey)throw new CodexBridgeError("Codex Bridge is not configured on the server.","bridge_not_configured");
- return{baseUrl,apiKey};
-}
-
 
 async function runJob<T>(body:Record<string,unknown>,signal?:AbortSignal,onProgress?:(progress:BridgeProgress)=>void):Promise<{jobId:string;result:T}>{
  codexBridgeConfiguration();
