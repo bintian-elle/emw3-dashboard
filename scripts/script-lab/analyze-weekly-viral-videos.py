@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Analyze only new public posts in the current weekly Viral Format batch."""
 import json
+import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import runpy
+import signal
 import subprocess
 import tempfile
+import time
 from urllib.parse import urlsplit
 
 from trend_video_evidence import valid
@@ -16,6 +19,24 @@ PUBLIC_POST = runpy.run_path(str(ROOT / "refresh-weekly-viral-metrics.py"))
 db = WORKER["database"]
 sql_text = WORKER["sql_text"]
 PROMPT = (ROOT / "top-ads-analysis-prompt.txt").read_text().replace("the UK Top Ads", "public short videos")
+
+
+def run_analysis_model(output, sheet, post_id, duration):
+    command = ["codex", "exec", "--ephemeral", "--sandbox", "read-only",
+               "-c", 'model_reasoning_effort="low"', "-o", str(output), "-i", str(sheet), "-"]
+    with subprocess.Popen(command, cwd=WORKER["PROJECT_HOME"], stdin=subprocess.PIPE,
+                          stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True) as process:
+        try:
+            _, stderr = process.communicate(input=f"{PROMPT}\nAd IDs: {post_id}. Source duration: {duration:.2f}s.", timeout=210)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.communicate()
+            raise
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, command, stderr=stderr)
 
 
 def analyze(item):
@@ -37,13 +58,10 @@ def analyze(item):
         post_id = source["id"]
         output = folder / "result.json"
         for attempt in range(2):
+            started = time.monotonic()
             try:
                 output.unlink(missing_ok=True)
-                subprocess.run(["codex", "exec", "--ephemeral", "--sandbox", "read-only",
-                                "-c", 'model_reasoning_effort="low"', "-o", str(output),
-                                "-i", str(sheet), "-"], cwd=WORKER["PROJECT_HOME"],
-                               input=f"{PROMPT}\nAd IDs: {post_id}. Source duration: {duration:.2f}s.",
-                               text=True, check=True, capture_output=True, timeout=210)
+                run_analysis_model(output, sheet, post_id, duration)
                 raw = output.read_text().strip()
                 if raw.startswith("```"):
                     raw = raw.split("\n", 1)[1].rsplit("```", 1)[0]
@@ -51,7 +69,9 @@ def analyze(item):
                 if len(rows) != 1 or rows[0]["id"] != post_id or not valid(rows[0]):
                     raise ValueError("Invalid analysis response")
                 return {key: rows[0][key] for key in ("hook", "takeaway", "evidence", "videoAnalysis")}
-            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+                elapsed = round(time.monotonic() - started)
+                print(f"{item['id']}: analysis attempt {attempt + 1} failed after {elapsed}s ({type(exc).__name__})", flush=True)
                 if attempt == 1:
                     raise
 
