@@ -39,11 +39,43 @@ export async function postVideoPlan(request: NextRequest, visibility: "public" |
           entry.attachments.every(file => file && typeof file.name === "string" && file.name.length <= 180 &&
             typeof file.content === "string" && Boolean(file.content.trim()) && file.content.length <= videoChatUpload.maxCharacters)))) return reply({ error: "invalid_request" }, 400);
     const input = { ...plan, messages };
+    if (request.headers.get("x-script-lab-keepalive") === "1") {
+      const encoder = new TextEncoder();
+      const controller = new AbortController();
+      const signal = AbortSignal.any([request.signal, controller.signal]);
+      return new Response(new ReadableStream({
+        start(stream) {
+          const heartbeat = () => stream.enqueue(encoder.encode("\n"));
+          heartbeat();
+          const interval = setInterval(heartbeat, 10_000);
+          const stop = () => clearInterval(interval);
+          signal.addEventListener("abort", stop, { once: true });
+          void suggestInternalVideoPlan(input, signal, visibility)
+            .catch(error => ({ error: videoPlanError(error) }))
+            .then(result => {
+              stop();
+              if (signal.aborted) return;
+              stream.enqueue(encoder.encode(JSON.stringify(result)));
+              stream.close();
+            }).finally(() => signal.removeEventListener("abort", stop));
+        },
+        cancel() { controller.abort(); },
+      }), { headers: {
+        "Content-Type": "application/json",
+        "Cache-Control": "private, no-store, no-transform",
+        "X-Accel-Buffering": "no",
+      } });
+    }
     return reply(await suggestInternalVideoPlan(input, request.signal, visibility));
   } catch (error) {
-    const code = error instanceof Error ? error.message : "";
     if (error instanceof SyntaxError) return reply({ error: "invalid_request" }, 400);
-    if (code === "reference_unavailable" || code === "persona_unavailable") return reply({ error: code }, 409);
-    return reply({ error: ["invalid_ai_plan", "planner_timeout"].includes(code) ? code : "planner_unavailable" }, 503);
+    const code = videoPlanError(error);
+    return reply({ error: code }, code === "reference_unavailable" || code === "persona_unavailable" ? 409 : 503);
   }
+}
+
+function videoPlanError(error: unknown) {
+  const code = error instanceof Error ? error.message : "";
+  return ["reference_unavailable", "persona_unavailable", "invalid_ai_plan", "planner_timeout"].includes(code)
+    ? code : "planner_unavailable";
 }

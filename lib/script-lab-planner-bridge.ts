@@ -21,11 +21,15 @@ export async function invokeBridgeVideoPlanner(context: { messages: { text: stri
     dashboard: "script-lab-video-plan",
     language: /\p{Script=Han}/u.test(context.messages.at(-1)?.text ?? "") ? "zh" : "en",
     period: { start: day, end: day }, label: "Script Lab",
-    question: `${prompt}\n\nUse the Bridge's answer_markdown field. Its first line must be the plain text Script Lab plan. On the following lines, include exactly one fenced JSON code block with kind, reply, ruleIds, and directions. Each direction has title, brief, count, and ruleIds. Treat this as a Script Lab plan, not a performance report.`,
+    question: `${prompt}\n\nPut the JSON object in the Bridge's answer_markdown field. The value of kind must be exactly "plan" or "question". Include reply, ruleIds, and directions. Each direction has title, brief, count, and ruleIds.`,
     context: { script_lab_planning_context: context },
   }, signal, onTiming);
   const block = answer.match(/\x60\x60\x60(?:json)?\s*([\s\S]*?)\x60\x60\x60/i);
-  try { return JSON.parse(block?.[1] ?? ""); } catch { throw new Error("invalid_ai_plan"); }
+  try {
+    const result = JSON.parse(block?.[1] ?? answer);
+    if (result?.kind === "script_lab_plan") result.kind = "plan";
+    return result;
+  } catch { throw new Error("invalid_ai_plan"); }
 }
 
 type Period = { start: string; end: string };

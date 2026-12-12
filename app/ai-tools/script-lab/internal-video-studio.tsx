@@ -178,12 +178,12 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
         directions: [defaultDirection],
       };
       const response = await fetch(planEndpoint, {
-        method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
+        method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", "X-Script-Lab-Keepalive": "1" },
         body: JSON.stringify({ messages: conversation.slice(attachments.length || conversation.some(entry => entry.attachments?.length) ? -7 : -21), plan: proposal }),
       });
       const result = await response.json() as { kind?: "plan" | "question"; plan?: VideoPlan; reply?: string; error?: string };
       if (controller.signal.aborted) return;
-      if (!response.ok) throw new Error(result.error ?? "planner_unavailable");
+      if (!response.ok || result.error) throw new Error(result.error ?? "planner_unavailable");
       if (!result.reply || (result.kind !== "question" && !result.plan)) throw new Error("invalid_ai_plan");
       setMessages([...conversation, { role: "assistant", text: result.reply }]);
       if (result.kind === "plan" && result.plan) {
