@@ -286,7 +286,7 @@ AUDIT_SCHEMA = obj(checks=array(obj(
 PLAN_SCHEMA = obj(
     kind={"type": "string", "enum": ["plan", "question"]},
     reply=STRING, ruleIds=array(STRING),
-    directions=array(obj(title=STRING, brief=STRING, count={"type": "integer"}, ruleIds=array(STRING))),
+    directions=array(obj(count={"type": "integer"}, ruleIds=array(STRING))),
 )
 
 
@@ -752,7 +752,7 @@ def run_job(job, workdir, *, max_workers=2, brand_bridge=None):
             progress("generating")
             prompt = agent_prompt("script", platform=values.get("PLT")) if script_mode else agent_prompt("storyboard")
             if free_plan:
-                prompt += ("\nThis is a confirmed creative plan. Follow creative_direction and make this variant meaningfully distinct. "
+                prompt += ("\nDevelop a distinct idea from the user’s requirements and selected references. "
                            "reference_elements are inspirations, including multiple pains in one script. Build a coherent hook and story, "
                            "combine compatible concerns, and select the facts and evidence that support each claim. Do not force a single pain, "
                            "enumerate fixed combinations, or require all preferred variables to appear. Selected trend_references are inspiration only. "

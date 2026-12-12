@@ -24,7 +24,7 @@ export async function invokeBridgeVideoPlanner(context: { messages: { text: stri
     dashboard: "script-lab-video-plan",
     language: /\p{Script=Han}/u.test(context.messages.at(-1)?.text ?? "") ? "zh" : "en",
     period: { start: day, end: day }, label: "Script Lab",
-    question: `${prompt}\n\nPut the JSON object in the Bridge's answer_markdown field. The value of kind must be exactly "plan" or "question". Include reply, ruleIds, and directions. Each direction has title, brief, count, and ruleIds.`,
+    question: `${prompt}\n\nPut the JSON object in the Bridge's answer_markdown field. The value of kind must be exactly "plan" or "question". Include reply, ruleIds, and directions. Each entry in directions contains only count and ruleIds. If all scripts share the same variables, use one entry.`,
     context: { script_lab_planning_context: context },
   }, signal, onTiming);
   const block = answer.match(/\x60\x60\x60(?:json)?\s*([\s\S]*?)\x60\x60\x60/i);

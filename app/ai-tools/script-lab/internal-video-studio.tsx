@@ -10,7 +10,7 @@ import type { LocalizedText } from "@/lib/script-lab-project";
 import { directVideoPlanEdit } from "@/lib/script-lab-plan-edits";
 import type { ScriptLabRule } from "@/lib/script-lab-rules";
 import {
-  creativeDirectionLimit, maxPlannedScripts, originalRequirementLength, parsePlan, planCount, sharedExampleReferenceId, sharedTrendReferenceId, videoChatUpload, type OriginalPlanAttachment, type VideoChatAttachment,
+  maxPlannedScripts, originalRequirementLength, parsePlan, planCount, sharedExampleReferenceId, sharedTrendReferenceId, videoChatUpload, type OriginalPlanAttachment, type VideoChatAttachment,
   type VideoChatMessage, type VideoDirection, type VideoPlan, type VideoReferenceOptions, type VideoReferenceOption,
 } from "@/lib/script-lab-video-plan";
 import { parseStored } from "./use-video-jobs";
@@ -35,16 +35,8 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
   const storageKey = `script-lab:${visibility}:plan:v1:${scope}`;
   const stored = parseStored<StudioDraft>(useGeneratorStorage(storageKey));
   const draft: StudioDraft = stored ?? { directions: [], ...noReferences };
-  const defaultDirection: VideoDirection = {
-    title: t(["Script batch", "剧本批次"]),
-    brief: t(["Use the selected persona, reference variables, and materials to write acquisition video scripts.",
-      "结合所选人设、参考变量和素材创作获客视频剧本。"]),
-    count: 1,
-    ruleIds: [],
-  };
-  const directions = draft.directions.length && draft.directions.every(row => row.title.trim() && row.brief.trim())
-    ? draft.directions
-    : [{ ...defaultDirection, count: Math.min(maxPlannedScripts, Math.max(1, planCount(draft.directions))) }];
+  const defaultDirection: VideoDirection = { count: 1, ruleIds: [] };
+  const directions = draft.directions.length ? draft.directions : [defaultDirection];
   const [invalidCount, setInvalidCount] = useState<number>();
   const cachedOptions = parseStored<VideoReferenceOptions>(useGeneratorStorage(optionsKey));
   const options = cachedOptions;
@@ -516,17 +508,15 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
   </Card>;
 }
 
-export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, busy, error, variableLabel, onClose, onConfirm, onDirectionChange, onRequirementChange }: {
+export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, busy, error, variableLabel, onClose, onConfirm, onRequirementChange }: {
   plan: VideoPlan; requirements: readonly string[]; attachments: readonly OriginalPlanAttachment[]; t: Translate;
   busy: boolean; error?: string; variableLabel: (id: string) => string;
   onClose: () => void; onConfirm: (provider: "grok" | "chatgpt") => void;
-  onDirectionChange: (index: number, brief: string) => void;
   onRequirementChange: (index: number, text: string) => void;
 }) {
   const [provider, setProvider] = useState<"grok" | "chatgpt">("grok");
   const labels = planVariableLabels(plan, variableLabel);
-  const valid = plan.directions.every(direction => direction.brief.trim()) &&
-    requirements.every(text => text.trim() && text.length <= originalRequirementLength);
+  const valid = requirements.every(text => text.trim() && text.length <= originalRequirementLength);
   return <StudioDialog title={t(["Confirm generation plan", "确认生成计划"])} onClose={onClose}>
     <p>{t([`${planCount(plan.directions)} scripts`, `${planCount(plan.directions)} 条剧本`])}</p>
     <div className={styles.batchSettings}>
@@ -540,14 +530,12 @@ export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, b
     <dl className={styles.confirmMeta}>
       <div><dt>{t(["Reference variables", "参考变量"])}</dt><dd>{labels.join(" · ") || t(["No variables selected", "本轮未选变量"])}</dd></div>
     </dl>
-    <div className={styles.confirmFields}>
-      {plan.directions.map((direction, index) => <label key={index}>
-        <span>{t(["Creative direction", "创意方向"])} · {t([`${direction.count} scripts`, `${direction.count} 条`])}</span>
-        <input value={direction.brief} maxLength={creativeDirectionLimit} disabled={busy}
-          onChange={event => onDirectionChange(index, event.target.value)} />
-        {!!direction.ruleIds.length && <small>{[...new Set(direction.ruleIds.map(variableLabel).filter(Boolean))].join(" · ")}</small>}
-      </label>)}
-    </div>
+    {plan.directions.some(group => group.ruleIds.length) && <ul className={styles.confirmMeta}>
+      {plan.directions.map((group, index) => group.ruleIds.length > 0 && <li key={index}>
+        <strong>{t([`${group.count} scripts`, `${group.count} 条剧本`])}</strong>
+        <p>{[...new Set(group.ruleIds.map(variableLabel).filter(Boolean))].join(" · ")}</p>
+      </li>)}
+    </ul>}
     {requirements.length > 0 && <details className={styles.confirmMeta}>
       <summary>{t(["Edit your instructions", "编辑你的原始要求"])}</summary>
       <div className={styles.confirmFields}>{requirements.map((text, index) => <label key={index}>

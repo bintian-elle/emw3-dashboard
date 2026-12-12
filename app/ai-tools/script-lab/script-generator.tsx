@@ -19,7 +19,7 @@ import { VideoJobProgress } from "./video-job-progress";
 import { useVideoHistory, useVideoJobs, videoEndpoint } from "./use-video-jobs";
 import { useGeneratorSelection, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import { ConfirmInternalVideoPlan, InternalVideoBatchSettings, InternalVideoChat, InternalVideoReferences, VideoReferenceTitle, StudioDialog, useInternalVideoStudio } from "./internal-video-studio";
-import { originalRequirementsLimit, parsePlan, summarizeCreativeDirection, type OriginalPlanAttachment, type VideoPlan } from "@/lib/script-lab-video-plan";
+import { originalRequirementsLimit, parsePlan, type OriginalPlanAttachment, type VideoPlan } from "@/lib/script-lab-video-plan";
 import studioStyles from "./internal-video-studio.module.css";
 import { useScriptLabRules } from "./use-script-lab-rules";
 import { grokErrorMessage, grokGenerating, useGrokJob } from "./use-grok-job";
@@ -141,7 +141,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     const attachments = originalMessages.flatMap((message, message_index) =>
       (message.attachments ?? []).map(attachment => ({ ...attachment, message_index })));
     setConfirmation({
-      plan: { ...valid, directions: valid.directions.map(direction => ({ ...direction, brief: summarizeCreativeDirection(direction.brief) })) },
+      plan: valid,
       id: crypto.randomUUID(), requirements, attachments,
     });
   }
@@ -517,7 +517,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
               adoptPlan(studio.restoreConversation(entry), true);
               setChatVersion(version => version + 1);
               setContextDialog(undefined);
-            }}><strong>{entry.messages[0]?.text || entry.plan.directions[0]?.title || t(["Script batch", "剧本批次"])}</strong>
+            }}><strong>{entry.messages[0]?.text || t(["Script batch", "剧本批次"])}</strong>
               <time dateTime={entry.at}>{formatHistoryTime(entry.at)}</time></button>
           </li>)}</ul>
         </section>
@@ -569,10 +569,6 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     {confirmation && <ConfirmInternalVideoPlan plan={confirmation.plan} requirements={confirmation.requirements} attachments={confirmation.attachments} t={t} busy={preparing}
         error={planError ? t(preparationMessages[planError] ?? ["Could not submit generation. Try again.", "无法提交生成，请重试。"]) : undefined}
         variableLabel={variableLabel} onClose={() => { if (!preparing) setConfirmation(undefined); }}
-        onDirectionChange={(index, brief) => setConfirmation(current => current && {
-          ...current, plan: { ...current.plan, directions: current.plan.directions.map((direction, position) =>
-            index === position ? { ...direction, title: brief.trim().slice(0, 80) || direction.title, brief } : direction) },
-        })}
         onRequirementChange={(index, text) => setConfirmation(current => current && {
           ...current, requirements: current.requirements.map((requirement, position) => index === position ? text : requirement),
         })}

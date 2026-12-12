@@ -33,7 +33,7 @@
 .batchSettings, .proposal, .confirmMeta, .chatLog { display: grid; gap: .65rem; min-width: 0; }
 .batchSettings { grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 7rem); }
 .batchSettings label { display: grid; gap: .4rem; font-size: .85rem; font-weight: 600; }
-.batchSettings input, .batchSettings select, .composer textarea, .confirmFields :is(input, textarea) {
+.batchSettings input, .batchSettings select, .composer textarea, .confirmFields textarea {
   width: 100%;
   min-width: 0;
   padding: .38rem .5rem;

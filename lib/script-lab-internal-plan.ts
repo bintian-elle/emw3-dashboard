@@ -11,7 +11,7 @@ import { ruleCanBeSelected } from "./script-lab-rules";
 import { loadScriptLabProject, type ScriptLabVisibility } from "./script-lab-store";
 import type { TrendItem } from "./script-lab-trends";
 import { loadTrendFeed } from "./script-lab-trend-store";
-import { parsePlan, planCount, summarizeCreativeDirection, sharedExampleReferenceId, type VideoChatMessage, type VideoPlan } from "./script-lab-video-plan";
+import { parsePlan, planCount, sharedExampleReferenceId, type VideoChatMessage, type VideoPlan } from "./script-lab-video-plan";
 
 const routingDimensions = new Set(["MKT", "LANG", "PLT", "LEN"]);
 const marketLanguages: Record<string, string[]> = { DE: ["DE"], NL: ["NL"], FR: ["FR"], EN: ["EN"], CH: ["DE", "FR", "IT"], ES: ["ES"], IT: ["IT"] };
@@ -102,20 +102,19 @@ export async function prepareInternalVideoPlan(plan: VideoPlan, runId: string, v
       const references = referenceElements([...direction.ruleIds, ...plan.ruleIds]);
       return {
         candidate_elements: [...references, ...routing],
-        creative_direction: { title: direction.title, brief: direction.brief, variant: variant + 1, total: direction.count },
         reference_elements: references,
         selected_elements: routing, fixed_elements: routing, baseline_script_id: null,
       };
     });
   });
-  const directionTitles = plan.directions.map(direction => direction.title).join(" × ");
+  const combination = referenceElements([...allIds]).map(element => element.label).join(" × ");
   return { payload: {
     schema_version: 1, output_contract: "script-lab-v1", creative_plan: true,
     project_id: project.slug, project_name: project.brand, product_name: project.product,
     ...(persona ? { persona } : {}),
     project_instructions: project.workspace.videoBrief ?? null, approved_product_claims: project.workspace.approvedProductClaims ?? [],
     run_id: runId, batch_id: runId, mode: "script" as const, include_storyboard: true,
-    output_count: planCount(plan.directions), combination: [directionTitles, directionTitles],
+    output_count: planCount(plan.directions), combination: [combination, combination],
     excluded_count: 0, rule_version: library.version, compliance_self_check_stage: complianceSelfCheckStage,
     baseline_script_id: null, baseline_script: null, excellent_examples: references.examples, trend_references: references.trends,
     selected_elements: shared, rules: { dimensions: library.dimensions, variables: library.rules, active_constraints: activeConstraints },
@@ -160,8 +159,8 @@ async function prepareInternalVideoSuggestion(input: VideoPlan & { messages: Vid
     project: { brand: project.brand, product: project.product, instructions: project.workspace.videoBrief },
     ...(persona ? { persona } : {}),
     rules: allowed.map(({ id, code, dimension, label, label_en, notes }) => ({ id, code, dimension, label, label_en, notes })),
-    messages: input.messages, draft: input.directions.map(direction => ({
-      ...direction, ruleIds: direction.ruleIds.filter(id => allowedIds.has(id)),
+    messages: input.messages, draft: input.directions.map(({ count, ruleIds }) => ({
+      count, ruleIds: ruleIds.filter(id => allowedIds.has(id)),
     })), selected: input.ruleIds.filter(id => allowedIds.has(id)),
     references,
   };
@@ -190,7 +189,5 @@ export async function suggestInternalVideoPlan(input: VideoPlan & { messages: Vi
   if (result.kind !== "plan" || !plan || [...plan.ruleIds, ...plan.directions.flatMap(direction => direction.ruleIds)].some(id => !ids.has(id))) {
     throw new Error("invalid_ai_plan");
   }
-  return { kind: "plan" as const, reply: result.reply, plan: { ...plan, directions: plan.directions.map(direction => ({
-    ...direction, brief: summarizeCreativeDirection(direction.brief),
-  })) } };
+  return { kind: "plan" as const, reply: result.reply, plan };
 }
