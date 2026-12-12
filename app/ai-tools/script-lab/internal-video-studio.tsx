@@ -14,6 +14,7 @@ import {
   type VideoChatMessage, type VideoDirection, type VideoPlan, type VideoReferenceOptions, type VideoReferenceOption,
 } from "@/lib/script-lab-video-plan";
 import { parseStored } from "./use-video-jobs";
+import { GenerationElapsed } from "./video-job-progress";
 import { readGeneratorStorage, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import buttons from "./rules.module.css";
 import styles from "./internal-video-studio.module.css";
@@ -82,6 +83,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
   }
   const [suggestion, setSuggestion] = useState<VideoPlan>();
   const [thinking, setThinking] = useState(false);
+  const [planningTime, setPlanningTime] = useState<{ started: string; finished?: string }>();
   const [stopped, setStopped] = useState(false);
   const [chatError, setChatError] = useState("");
   const optionsController = useRef<AbortController | null>(null);
@@ -125,6 +127,8 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     chatController.current?.abort();
     chatController.current = null;
     setThinking(false);
+    const finished = new Date().toISOString();
+    setPlanningTime(time => time && { ...time, finished });
     setStopped(true);
   }
 
@@ -136,6 +140,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     setStopped(false);
     setChatError("");
     setSuggestion(undefined);
+    setPlanningTime(undefined);
     const previous = messages.at(-1);
     const direct = attachments.length ? undefined : directVideoPlanEdit(text, currentPlan, rules, previous?.role === "assistant" ? previous.text : undefined);
     if (direct) {
@@ -146,11 +151,12 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       }
       return;
     }
+    const videoUrl = attachments.length ? undefined : videoExampleUrlInMessage(message);
     setThinking(true);
+    if (!videoUrl) setPlanningTime({ started: new Date().toISOString() });
     const controller = new AbortController();
     chatController.current = controller;
     try {
-      const videoUrl = attachments.length ? undefined : videoExampleUrlInMessage(message);
       if (videoUrl) {
         const response = await fetch(customer ? "/script-lab/reviews" : "/ai-tools/script-lab/reviews", {
           method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json" },
@@ -208,6 +214,8 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       if (chatController.current === controller) {
         chatController.current = null;
         setThinking(false);
+        const finished = new Date().toISOString();
+        setPlanningTime(time => time && { ...time, finished });
       }
     }
   }
@@ -231,11 +239,12 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       const ids = new Set(options?.trends.filter(option => option.source === source).map(option => option.id));
       setReferences("trendIds", enabled ? [...new Set([...trendIds, ...ids])] : trendIds.filter(id => !ids.has(id)));
     },
-    messages, thinking, stopped, chatError, talk, stopPlanning, suggestionPlan, history, archiveConversation,
+    messages, thinking, planningTime, stopped, chatError, talk, stopPlanning, suggestionPlan, history, archiveConversation,
     newConversation() {
       chatController.current?.abort();
       chatController.current = null;
       setThinking(false);
+      setPlanningTime(undefined);
       setStopped(false);
       archiveConversation();
       setMessages([]);
@@ -246,6 +255,11 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       setChatError("");
     },
     restoreConversation(entry: ArchivedChat) {
+      chatController.current?.abort();
+      chatController.current = null;
+      setThinking(false);
+      setPlanningTime(undefined);
+      setStopped(false);
       archiveConversation();
       setMessages(entry.messages);
       writeGeneratorStorage(conversationKey, entry.id);
@@ -471,8 +485,12 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
       {studio.messages.map((message, index) => <div className={styles.chatMessage} data-role={message.role} key={index}>
         <strong>{message.role === "user" ? t(["You", "你"]) : "AI Video"}</strong><p>{message.text}{message.attachments?.map((file, index) => <span className={styles.chatAttachment} key={index}><FileText size={13} aria-hidden="true" />{file.name}</span>)}</p>
       </div>)}
-      {studio.thinking && <p role="status" className={styles.muted}>{t(["AI Video is drafting a plan…", "AI Video 正在拟定方案…"])}</p>}
-      {studio.stopped && <p role="status" className={styles.muted}>{t(["Response stopped", "已停止回复"])}</p>}
+      {(studio.thinking || studio.stopped || studio.planningTime) && <p role="status" className={styles.muted}>
+        {studio.thinking
+          ? t(["AI Video is drafting a plan…", "AI Video 正在拟定方案…"])
+          : studio.stopped && t(["Response stopped", "已停止回复"])}
+        {studio.planningTime && <GenerationElapsed {...studio.planningTime} t={t} prefix={studio.thinking || studio.stopped ? " · " : ""} />}
+      </p>}
       {studio.chatError && <p role="alert" className={buttons.error}>{studio.chatError}</p>}
       {studio.suggestionPlan && <div className={styles.proposal}>
         <div>

@@ -86,7 +86,7 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
       if (provider !== "grok" && provider !== "chatgpt") return reply({ error: "invalid_request" }, 400);
       const payload = {
         ...result.payload, plan, original_requirements: requirements, original_attachments: originalAttachments,
-        provider, single_language: true,
+        provider, single_language: true, ...(provider === "chatgpt" && { generation_transport: "bridge" }),
       };
       if (provider === "grok") return reply(await submitGrokScriptJob(payload, actor, payload.run_id, visibility));
       const job = await enqueueVideoJob(payload, actor, visibility);

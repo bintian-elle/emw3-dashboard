@@ -41,8 +41,9 @@ export function videoTime(value: string, t: (label: LocalizedText) => string) {
   return new Intl.DateTimeFormat(t(["en-US", "zh-CN"]), { dateStyle: "short", timeStyle: "medium", timeZone: "America/Chicago" }).format(new Date(value));
 }
 
-function GenerationElapsed({ started, finished, t }: {
+export function GenerationElapsed({ started, finished, t, prefix = " · " }: {
   started: string; finished?: string | null; t: (label: LocalizedText) => string;
+  prefix?: string;
 }) {
   const [now, setNow] = useState<number>();
   useEffect(() => {
@@ -58,7 +59,7 @@ function GenerationElapsed({ started, finished, t }: {
   const elapsed = Math.max(0, Math.floor((end - Date.parse(started)) / 1000));
   if (!Number.isFinite(elapsed)) return null;
   const duration = [Math.floor(elapsed / 60), elapsed % 60].map(value => String(value).padStart(2, "0")).join(":");
-  return <span role="timer" aria-live="off">{t([` · Elapsed ${duration}`, ` · 已用时 ${duration}`])}</span>;
+  return <span role="timer" aria-live="off">{prefix}{t([`Elapsed ${duration}`, `已用时 ${duration}`])}</span>;
 }
 
 export function VideoJobProgress({ job: currentJob, stopEndpoint, t }: {

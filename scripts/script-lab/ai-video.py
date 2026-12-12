@@ -18,6 +18,7 @@ from threading import Event, Lock
 import time
 import unicodedata
 import urllib.request
+from urllib.parse import urlsplit
 import uuid
 import xml.etree.ElementTree as ET
 
@@ -289,9 +290,83 @@ PLAN_SCHEMA = obj(
 )
 
 
+def bridge_schema_matches(value, schema):
+    types = {"object": dict, "array": list, "string": str, "integer": int, "null": type(None)}
+    expected = schema["type"]
+    if type(value) not in tuple(types[name] for name in ([expected] if isinstance(expected, str) else expected)):
+        return False
+    if "enum" in schema and value not in schema["enum"]:
+        return False
+    if isinstance(value, dict):
+        properties = schema["properties"]
+        return set(value) == set(properties) and all(bridge_schema_matches(value[key], properties[key]) for key in value)
+    if isinstance(value, list):
+        return schema.get("minItems", 0) <= len(value) <= schema.get("maxItems", len(value)) and all(
+            bridge_schema_matches(item, schema["items"]) for item in value)
+    return "minimum" not in schema or value >= schema["minimum"]
+
+
+def infer_through_bridge(job, prompt, context, schema):
+    base = os.environ.get("CODEX_BRIDGE_URL", "").strip().rstrip("/")
+    key = os.environ.get("CODEX_BRIDGE_API_KEY", "").strip()
+    url = urlsplit(base)
+    if not key or url.hostname not in {"127.0.0.1", "localhost", "::1"} or url.scheme != "http":
+        raise ValueError("bridge_not_configured")
+    endpoint = base + "/v1/codex/jobs"
+    headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+    def exchange(suffix="", body=None):
+        request = urllib.request.Request(endpoint + suffix, headers=headers,
+                                         data=json.dumps(body, ensure_ascii=False).encode() if body is not None else None)
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return json.load(response)
+
+    day = datetime.now(timezone.utc).date().isoformat()
+    response = exchange(body={
+        "request_id": "script-lab-video:" + uuid.uuid4().hex, "dashboard_id": "script-lab-video-generation",
+        "mode": "question", "language": "zh" if context.get("target_language") == "zh" else "en",
+        "period": {"start": day, "end": day}, "comparison": None, "preset_label": "AI Video", "comparison_label": "None",
+        "question": "You are AI Video for Script Lab. Follow analysis_payload.instructions and use the supplied context as evidence. "
+                    "The Bridge answer_markdown must start with the plain text AI Video result, followed by exactly one fenced JSON block matching analysis_payload.schema. "
+                    "Use the target language and preserve all approved claims, constraints and selected variables.",
+        "analysis_payload": {"instructions": prompt, "context": context, "schema": schema},
+    })
+    remote_id = response.get("job_id", "")
+    if not re.fullmatch(r"[a-f0-9]{32}", remote_id):
+        raise ValueError("bridge_invalid_job")
+    deadline = time.monotonic() + 360
+    try:
+        while response.get("status") in {"queued", "running"}:
+            if job["stop"].wait(2) or job_cancelled(job):
+                raise JobCancelled()
+            if time.monotonic() >= deadline:
+                raise ValueError("bridge_execution_timeout")
+            polled = exchange("/" + remote_id)
+            if polled.get("job_id") != remote_id:
+                raise ValueError("bridge_invalid_job")
+            response = polled
+        if response.get("status") != "completed":
+            raise ValueError("bridge_generation_failed")
+        answer = (response.get("result") or {}).get("answer_markdown", "")
+        match = re.search(r"```(?:json)?\s*(.*?)```", answer, re.I | re.S)
+        if not match:
+            raise ValueError("bridge_invalid_output")
+        result = json.loads(match.group(1))
+        if not bridge_schema_matches(result, schema):
+            raise ValueError("bridge_invalid_output")
+        return result
+    finally:
+        if response.get("status") in {"queued", "running"}:
+            try:
+                exchange("/" + remote_id + "/cancel", {})
+            except OSError:
+                pass
+
+
 def infer(job, workdir, prompt, context, schema, *, effort="medium", planning=False):
     if job and job["stop"].is_set():
         raise JobCancelled()
+    if job and job["payload"].get("generation_transport") == "bridge":
+        return infer_through_bridge(job, prompt, context, schema)
     with tempfile.TemporaryDirectory(prefix="script-lab-video-") as temporary:
         folder = Path(temporary)
         target = folder / "output.json"
@@ -606,7 +681,7 @@ def run_job(job, workdir, *, max_workers=2, brand_bridge=None):
     )
     job = {**job, "stop": Event()}
     brand_background = None
-    if brand_bridge and brand_bridge.is_file():
+    if brand_bridge and brand_bridge.is_file() and payload.get("generation_transport") != "bridge":
         update(job, "researching", 0)
         brand_background = consult_project_brand(brand_bridge, project_id, payload)
         if job_cancelled(job):

@@ -178,7 +178,9 @@ export async function suggestInternalVideoPlan(input: VideoPlan & { messages: Vi
     if (direct) return direct;
   }
   const context = await prepareInternalVideoSuggestion(input, visibility, allowed);
-  const raw = await invokePlanner(context, signal);
+  const raw = process.env.SCRIPT_LAB_PLANNER_TRANSPORT === "bridge" || process.env.NODE_ENV === "production"
+    ? await (await import("./script-lab-planner-bridge")).invokeBridgeVideoPlanner(context, signal)
+    : await invokePlanner(context, signal);
   if (!raw || typeof raw !== "object") throw new Error("invalid_ai_plan");
   const result = raw as { kind?: unknown; reply?: unknown; ruleIds?: unknown; directions?: unknown };
   if (typeof result.reply !== "string" || !result.reply.trim() || result.reply.length > 3500) throw new Error("invalid_ai_plan");
