@@ -12,6 +12,17 @@ export type VideoReferenceOptions = { examples: VideoReferenceOption[]; trends: 
 export const originalRequirementsLimit = 20;
 export const originalRequirementLength = 2000;
 
+export const creativeDirectionLimit = 160;
+
+export function summarizeCreativeDirection(brief: string) {
+  const line = brief.trim().split(/\r?\n/, 1)[0];
+  const sentence = line.match(/^.*?(?:[。！？]|[.!?](?=\s|$))/u)?.[0] ?? line;
+  const characters = Array.from(sentence);
+  return characters.length > creativeDirectionLimit
+    ? characters.slice(0, creativeDirectionLimit - 1).join("").trimEnd() + "…"
+    : sentence;
+}
+
 export const maxPlannedScripts = 1000;
 export const maxDirectionCount = maxPlannedScripts;
 

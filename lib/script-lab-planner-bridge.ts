@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { BridgeAttachment } from "./codex-bridge";
 import { codexBridgeConfiguration } from "./codex-bridge-config";
@@ -15,7 +15,10 @@ type PlannerJob = {
 type Timing = { stage: PlannerJob["status"]; elapsedMs: number };
 
 export async function invokeBridgeVideoPlanner(context: { messages: { text: string }[] }, signal: AbortSignal, onTiming?: (timing: Timing) => void) {
-  const prompt = await readFile(resolve("scripts/script-lab/agents/ai-video-planning.md"), "utf8");
+  const plannerDirectory = process.env.SCRIPT_LAB_PLANNER_ENTRY
+    ? dirname(process.env.SCRIPT_LAB_PLANNER_ENTRY)
+    : resolve("scripts/script-lab");
+  const prompt = await readFile(resolve(plannerDirectory, "agents/ai-video-planning.md"), "utf8");
   const day = new Date().toISOString().slice(0, 10);
   const answer = await askScopedBridge({
     dashboard: "script-lab-video-plan",

@@ -10,7 +10,7 @@ import type { LocalizedText } from "@/lib/script-lab-project";
 import { directVideoPlanEdit } from "@/lib/script-lab-plan-edits";
 import type { ScriptLabRule } from "@/lib/script-lab-rules";
 import {
-  maxPlannedScripts, parsePlan, planCount, sharedExampleReferenceId, sharedTrendReferenceId, videoChatUpload, type OriginalPlanAttachment, type VideoChatAttachment,
+  creativeDirectionLimit, maxPlannedScripts, originalRequirementLength, parsePlan, planCount, sharedExampleReferenceId, sharedTrendReferenceId, videoChatUpload, type OriginalPlanAttachment, type VideoChatAttachment,
   type VideoChatMessage, type VideoDirection, type VideoPlan, type VideoReferenceOptions, type VideoReferenceOption,
 } from "@/lib/script-lab-video-plan";
 import { parseStored } from "./use-video-jobs";
@@ -516,14 +516,17 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
   </Card>;
 }
 
-export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, options, busy, error, variableLabel, onClose, onConfirm }: {
-  plan: VideoPlan; requirements: readonly string[]; attachments: readonly OriginalPlanAttachment[]; t: Translate; options?: VideoReferenceOptions; busy: boolean; error?: string; variableLabel: (id: string) => string;
+export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, busy, error, variableLabel, onClose, onConfirm, onDirectionChange, onRequirementChange }: {
+  plan: VideoPlan; requirements: readonly string[]; attachments: readonly OriginalPlanAttachment[]; t: Translate;
+  busy: boolean; error?: string; variableLabel: (id: string) => string;
   onClose: () => void; onConfirm: (provider: "grok" | "chatgpt") => void;
+  onDirectionChange: (index: number, brief: string) => void;
+  onRequirementChange: (index: number, text: string) => void;
 }) {
   const [provider, setProvider] = useState<"grok" | "chatgpt">("grok");
   const labels = planVariableLabels(plan, variableLabel);
-  const selectedReferences = [...plan.exampleIds, ...plan.trendIds].map(id =>
-    [...(options?.examples ?? []), ...(options?.trends ?? [])].find(item => item.id === id)).filter((item): item is VideoReferenceOption => Boolean(item));
+  const valid = plan.directions.every(direction => direction.brief.trim()) &&
+    requirements.every(text => text.trim() && text.length <= originalRequirementLength);
   return <StudioDialog title={t(["Confirm generation plan", "确认生成计划"])} onClose={onClose}>
     <p>{t([`${planCount(plan.directions)} scripts`, `${planCount(plan.directions)} 条剧本`])}</p>
     <div className={styles.batchSettings}>
@@ -535,30 +538,29 @@ export function ConfirmInternalVideoPlan({ plan, requirements, attachments, t, o
       </label>
     </div>
     <dl className={styles.confirmMeta}>
-      {plan.personaId && <div><dt>{t(["Persona", "人设"])}</dt><dd>{options?.personas?.find(row => row.id === plan.personaId)?.name ?? t(["Unavailable", "已不可用"])}</dd></div>}
       <div><dt>{t(["Reference variables", "参考变量"])}</dt><dd>{labels.join(" · ") || t(["No variables selected", "本轮未选变量"])}</dd></div>
-      <div><dt>{t(["Enabled references", "启用素材"])}</dt><dd>{selectedReferences.length ? <span className={styles.confirmReferences}>{selectedReferences.map(option => <VideoReferenceTitle key={option.id} option={option} t={t} />)}</span> : t(["None this time", "本轮未启用"])}</dd></div>
     </dl>
-    <ul className={styles.confirmMeta}>
-      {plan.directions.map((direction, index) => <li key={index}>
-        <strong>{direction.title} {t([`(${direction.count} scripts)`, `（${direction.count} 条）`])}</strong>
-        <p>{direction.brief}</p>
-        <p className={styles.muted}>{[...new Set(direction.ruleIds.map(variableLabel).filter(Boolean))].join(" · ")}</p>
-      </li>)}
-    </ul>
+    <div className={styles.confirmFields}>
+      {plan.directions.map((direction, index) => <label key={index}>
+        <span>{t(["Creative direction", "创意方向"])} · {t([`${direction.count} scripts`, `${direction.count} 条`])}</span>
+        <input value={direction.brief} maxLength={creativeDirectionLimit} disabled={busy}
+          onChange={event => onDirectionChange(index, event.target.value)} />
+        {!!direction.ruleIds.length && <small>{[...new Set(direction.ruleIds.map(variableLabel).filter(Boolean))].join(" · ")}</small>}
+      </label>)}
+    </div>
     {requirements.length > 0 && <details className={styles.confirmMeta}>
-      <summary>{t(["Original requirements and attachments", "随计划发送的原文和附件"])}</summary>
-      <ol className={styles.originalRequirements}>{requirements.map((text, index) => <li key={index}>
-        {text}
-        {attachments.filter(file => file.message_index === index).map((file, position) => <p key={position}>
-          <b>{t(["Attachment: ", "附件："])}</b>{file.name}
-        </p>)}
-      </li>)}</ol>
+      <summary>{t(["Edit your instructions", "编辑你的原始要求"])}</summary>
+      <div className={styles.confirmFields}>{requirements.map((text, index) => <label key={index}>
+        <span>{t([`Instruction ${index + 1}`, `要求 ${index + 1}`])}</span>
+        <textarea rows={3} value={text} maxLength={originalRequirementLength} disabled={busy}
+          onChange={event => onRequirementChange(index, event.target.value)} />
+        {attachments.filter(file => file.message_index === index).map((file, position) => <small key={position}>{file.name}</small>)}
+      </label>)}</div>
     </details>}
     {error && <p role="alert" className={buttons.error}>{error}</p>}
     <div className={styles.actions}>
       <button className={buttons.secondary} type="button" disabled={busy} onClick={onClose}>{t(["Back to editing", "返回编辑"])}</button>
-      <button className={buttons.primary} type="button" disabled={busy} onClick={() => onConfirm(provider)}>{busy
+      <button className={buttons.primary} type="button" disabled={busy || !valid} onClick={() => onConfirm(provider)}>{busy
         ? t(["Submitting…", "正在提交…"]) : t(["Confirm and generate", "确认并生成"])}</button>
     </div>
   </StudioDialog>;

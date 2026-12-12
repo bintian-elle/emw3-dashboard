@@ -11,7 +11,7 @@ import { ruleCanBeSelected } from "./script-lab-rules";
 import { loadScriptLabProject, type ScriptLabVisibility } from "./script-lab-store";
 import type { TrendItem } from "./script-lab-trends";
 import { loadTrendFeed } from "./script-lab-trend-store";
-import { parsePlan, planCount, sharedExampleReferenceId, type VideoChatMessage, type VideoPlan } from "./script-lab-video-plan";
+import { parsePlan, planCount, summarizeCreativeDirection, sharedExampleReferenceId, type VideoChatMessage, type VideoPlan } from "./script-lab-video-plan";
 
 const routingDimensions = new Set(["MKT", "LANG", "PLT", "LEN"]);
 const marketLanguages: Record<string, string[]> = { DE: ["DE"], NL: ["NL"], FR: ["FR"], EN: ["EN"], CH: ["DE", "FR", "IT"], ES: ["ES"], IT: ["IT"] };
@@ -190,5 +190,7 @@ export async function suggestInternalVideoPlan(input: VideoPlan & { messages: Vi
   if (result.kind !== "plan" || !plan || [...plan.ruleIds, ...plan.directions.flatMap(direction => direction.ruleIds)].some(id => !ids.has(id))) {
     throw new Error("invalid_ai_plan");
   }
-  return { kind: "plan" as const, reply: result.reply, plan };
+  return { kind: "plan" as const, reply: result.reply, plan: { ...plan, directions: plan.directions.map(direction => ({
+    ...direction, brief: summarizeCreativeDirection(direction.brief),
+  })) } };
 }

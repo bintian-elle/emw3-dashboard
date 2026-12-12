@@ -33,7 +33,7 @@
 .batchSettings, .proposal, .confirmMeta, .chatLog { display: grid; gap: .65rem; min-width: 0; }
 .batchSettings { grid-template-columns: minmax(0, 1fr) minmax(5.5rem, 7rem); }
 .batchSettings label { display: grid; gap: .4rem; font-size: .85rem; font-weight: 600; }
-.batchSettings input, .batchSettings select, .composer textarea {
+.batchSettings input, .batchSettings select, .composer textarea, .confirmFields :is(input, textarea) {
   width: 100%;
   min-width: 0;
   padding: .38rem .5rem;
@@ -95,7 +95,11 @@
 .proposal b { display: block; font-size: .85rem; }
 .proposal p { margin-top: .25rem; }
 .confirmMeta { margin-block: .75rem; }
-.originalRequirements { max-block-size: 12rem; overflow: auto; padding-inline-start: 1.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.confirmFields, .confirmFields label { display: grid; gap: .4rem; min-width: 0; }
+.confirmFields label { font-size: .85rem; }
+.confirmFields label + label { margin-top: .35rem; }
+.confirmFields textarea { resize: vertical; }
+details .confirmFields { margin-top: .6rem; }
 .confirmMeta dt { font-size: .78rem; font-weight: 650; }
 .actions { justify-content: flex-end; flex-wrap: wrap; }
 @container script-lab-workspace (width >= 47rem) {
@@ -312,8 +316,7 @@
 .referenceBadge[data-source="example"] { background: var(--color-status-lime-background); color: var(--color-status-lime-text); }
 .referenceBadge[data-source="tiktok"] { background: var(--color-status-rose-background); color: var(--color-status-rose-text); }
 .referenceBadge[data-source="google"] { background: var(--color-status-blue-background); color: var(--color-status-blue-text); }
-.confirmReferences { display: grid; gap: .35rem; }
-.selectedReferenceList, .confirmReferences { display: grid; gap: .45rem; align-content: start; max-height: 12rem; overflow: auto; }
+.selectedReferenceList { display: grid; gap: .45rem; align-content: start; max-height: 12rem; overflow: auto; }
 .selectedReferenceList:empty { display: none; }
 
 .composer {
