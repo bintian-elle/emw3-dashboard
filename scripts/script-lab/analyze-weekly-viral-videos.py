@@ -144,8 +144,11 @@ def main():
     print(f"Weekly videos needing original analysis: {len(rows)}", flush=True)
     with ThreadPoolExecutor(max_workers=2) as pool:
         outcomes = list(pool.map(lambda row: process(row, player_only=args.player_only), rows))
-    print(f"AI Video completed {sum(outcomes)}/{len(outcomes)}", flush=True)
-    return 0 if all(outcomes) else 1
+    completed = sum(outcomes)
+    skipped = len(outcomes) - completed
+    print(f"AI Video completed {completed}/{len(outcomes)}; skipped {skipped}", flush=True)
+    # A failed item remains eligible for a later run. Keep fully failed batches visible.
+    return 1 if skipped and not completed else 0
 
 
 if __name__ == "__main__":
