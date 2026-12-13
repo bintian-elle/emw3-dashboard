@@ -8,7 +8,7 @@ Type=oneshot
 User=ubuntu
 WorkingDirectory=/home/ubuntu/work/emw3-anc/video
 Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/collect-trends.py --google-only
-ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/analyze-google-trends.py
+ExecStart=/usr/bin/python3 /home/ubuntu/work/bintian/emw3-dashboard/scripts/script-lab/collect-trends.py --google-only
+ExecStart=/usr/bin/python3 /home/ubuntu/work/bintian/emw3-dashboard/scripts/script-lab/analyze-google-trends.py
 TimeoutStartSec=25min
 UMask=0077

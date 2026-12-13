@@ -3,13 +3,16 @@ set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 echo "=== EMW3 Dashboard Deployment ==="
+[[ "$(git symbolic-ref --quiet --short HEAD)" == main ]] || { echo "Deploy from main." >&2; exit 1; }
 
 # Prevent two deployments from modifying dependencies/build output together.
 exec 9>.git/dashboard-deploy.lock
 flock -n 9 || { echo "Another deployment is already running." >&2; exit 1; }
 
 echo "1. Pulling latest code..."
-git pull --ff-only
+git pull --ff-only origin main
+commit=$(git rev-parse HEAD)
+[[ "$commit" == "$(git rev-parse origin/main)" ]] || { echo "Deploy the GitHub main commit." >&2; exit 1; }
 
 echo "2. Checking dependencies..."
 dependency_key=$(node <<'JS'
@@ -35,14 +38,17 @@ else
 fi
 
 echo "3. Building Next.js in a new release directory..."
-commit=$(git rev-parse --short HEAD)
-build_dir=".next-release-${commit}-$(date +%s)-$$"
+build_dir=".next-release-${commit:0:7}-$(date +%s)-$$"
 test ! -e "$build_dir"
 NEXT_DIST_DIR="$build_dir" npm run build
 test -s "$build_dir/BUILD_ID"
+mkdir -p "$build_dir/planner"
+cp -R scripts/script-lab/agents "$build_dir/planner/"
+cp scripts/script-lab/ai-video.py "$build_dir/planner/"
+printf '%s\n' "$commit" > "$build_dir/DEPLOY_COMMIT"
 
 echo "4. Restarting application..."
-NEXT_DIST_DIR="$build_dir" pm2 restart emw3-dashboard --update-env
+NEXT_DIST_DIR="$build_dir" SCRIPT_LAB_PLANNER_ENTRY="$PWD/$build_dir/planner/ai-video.py" pm2 restart emw3-dashboard --update-env
 
 echo "5. Checking application and pruning old builds..."
 healthy=0

@@ -15,8 +15,11 @@ function fixture(t) {
   writeFileSync(join(root, 'package-lock.json'), '{}');
   mkdirSync(join(root, 'scripts'));
   copyFileSync(new URL('./prune-release-builds.mjs', import.meta.url), join(root, 'scripts', 'prune-release-builds.mjs'));
+  mkdirSync(join(root, 'scripts', 'script-lab', 'agents'), { recursive: true });
+  writeFileSync(join(root, 'scripts', 'script-lab', 'ai-video.py'), '# test planner\n');
+  writeFileSync(join(root, 'scripts', 'sync-dashboard-schedules.sh'), '#!/bin/bash\necho sync-dashboard-schedules >> "$TEST_LOG"\n');
   for (const [tool, body] of Object.entries({
-    git: '[[ "$1" == rev-parse ]] && echo 123abcd; exit 0',
+    git: 'if [[ "$1" == symbolic-ref ]]; then echo "${DEPLOY_BRANCH:-main}"; elif [[ "$1" == rev-parse ]]; then echo 123abcd000000000000000000000000000000000; fi; exit 0',
     flock: 'exit 0',
     curl: 'echo "${HEALTH_STATUS:-200}"',
     sleep: 'exit 0',
@@ -93,6 +96,14 @@ test('deployment builds and restarts only the production website',t=>{
  assert.equal(result.status,0,result.stderr);
  assert.equal((result.calls.match(/npm run build/g)||[]).length,1);
  assert.doesNotMatch(result.calls,/emw3-dashboard-staging|codex\/staging/);
+ assert.match(result.calls,/git pull --ff-only origin main/);
+ assert.match(result.calls,/sync-dashboard-schedules/);
+});
+
+test('deployment refuses a branch other than main',t=>{
+ const result=fixture(t).run({DEPLOY_BRANCH:'experiment'});
+ assert.notEqual(result.status,0);
+ assert.doesNotMatch(result.calls,/git pull|npm run build|pm2/);
 });
 
 test('keeps only the live Dashboard release and any build used by another app',t=>{

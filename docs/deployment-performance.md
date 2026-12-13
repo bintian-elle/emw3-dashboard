@@ -1,5 +1,18 @@
 # Deployment performance
 
+Dashboard changes are made and verified locally, committed and pushed to
+`main`, then deployed on EC2 from that exact GitHub commit. Releases record
+the full commit in `DEPLOY_COMMIT` next to the Next.js build.
+
+Dashboard schedule definitions live in `ops/` and their application code lives
+under `scripts/`. After pushing to GitHub `main`, synchronize the EC2 checkout
+at `/home/ubuntu/work/bintian/emw3-dashboard`. Point installed service commands
+at scripts in that checkout and enable timers only after deployment validation.
+Register each new timer in
+`scripts/sync-dashboard-schedules.sh` so deployment can update an installed
+unit. Keep credentials, data, logs, and machine dependencies outside Git.
+Independent Slack reports use the separate `slack-ads-report` repository.
+
 The deployment volume is now 16 GiB, but the host still has about 2 GiB RAM
 and no swap. Keep Webpack memory optimizations; do not assume disk expansion
 fixes the previous Turbopack process termination.

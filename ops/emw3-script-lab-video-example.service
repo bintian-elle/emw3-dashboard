@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 User=ubuntu
-WorkingDirectory=/home/ubuntu/.local/share/script-lab/video-example-worker
+WorkingDirectory=/home/ubuntu/work/bintian/emw3-dashboard
 Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=SCRIPT_LAB_FFMPEG=/home/ubuntu/.local/share/script-lab/top-ads-worker/ffmpeg
 Environment=SCRIPT_LAB_GOOGLE_ADS_ENV=/home/ubuntu/work/bintian/emw3-dashboard/.env.local

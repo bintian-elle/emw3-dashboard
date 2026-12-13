@@ -6,10 +6,10 @@ After=network-online.target
 [Service]
 Type=oneshot
 User=ubuntu
-ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/top-ads-worker/import-weekly-viral-videos.py
+ExecStart=/usr/bin/python3 /home/ubuntu/work/bintian/emw3-dashboard/scripts/script-lab/import-weekly-viral-videos.py
 Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=SCRIPT_LAB_FFMPEG=/home/ubuntu/.local/share/script-lab/top-ads-worker/ffmpeg
-ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/top-ads-worker/refresh-weekly-viral-metrics.py
-ExecStart=/home/ubuntu/work/emw3-anc/bluevua/.local/markitdown-venv/bin/python /home/ubuntu/.local/share/script-lab/top-ads-worker/analyze-weekly-viral-videos.py
+ExecStart=/usr/bin/python3 /home/ubuntu/work/bintian/emw3-dashboard/scripts/script-lab/refresh-weekly-viral-metrics.py
+ExecStart=/home/ubuntu/work/emw3-anc/bluevua/.local/markitdown-venv/bin/python /home/ubuntu/work/bintian/emw3-dashboard/scripts/script-lab/analyze-weekly-viral-videos.py
 TimeoutStartSec=65min
 UMask=0077
