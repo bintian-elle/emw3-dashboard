@@ -281,13 +281,18 @@ def sample_file(media, folder, *, adaptive=False):
 def seek_sample_frames(media, folder, duration, times, command, scale):
     deadline = time.monotonic() + 240
     key_times = (0.0, duration * 0.5, duration * 0.88)
-    order = dict.fromkeys([*key_times, *(frame / 3 for frame in times)])
+    offset = min(0.75, duration * 0.06)
     frames = {}
-    for index, target in enumerate(order):
+    attempted = set()
+
+    def capture(target):
+        if target in attempted or not 0 <= target < duration:
+            return target in frames
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            break
-        path = folder / f"seek-{index:02d}.jpg"
+            return False
+        path = folder / f"seek-{len(attempted):02d}.jpg"
+        attempted.add(target)
         try:
             subprocess.run(command + ["-ss", f"{target:.3f}", "-i", str(media), "-map", "0:v:0",
                 "-frames:v", "1", "-vf", scale, "-threads", "1", str(path)],
@@ -295,9 +300,17 @@ def seek_sample_frames(media, folder, duration, times, command, scale):
             if path.is_file() and path.stat().st_size:
                 frames[target] = path
         except subprocess.SubprocessError:
-            continue
-    if not all(target in frames for target in key_times):
+            return False
+        return target in frames
+
+    covered = [any(capture(candidate) for candidate in (target, target + offset, target - offset))
+               for target in key_times]
+    if not all(covered):
         raise ValueError("Missing opening, middle or ending video frames")
+    for frame in times:
+        if time.monotonic() >= deadline:
+            break
+        capture(frame / 3)
     return sorted(frames.items())
 
 

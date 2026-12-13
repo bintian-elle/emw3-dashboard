@@ -86,8 +86,8 @@ def analyze(item, *, player_only=False):
 
 
 def sample_public_media(source, folder):
-    direct = folder / "direct-media"
-    direct.mkdir()
+    media_folder = folder / "direct-media"
+    media_folder.mkdir()
     try:
         original = PUBLIC_POST["read_public_post"](source).get("media")
         safe_media = WORKER["verified_media_url"]({"video": original})
@@ -98,16 +98,14 @@ def sample_public_media(source, folder):
                 safe_media = original
         if not safe_media:
             raise ValueError("Public MP4 link is unavailable")
-        media = WORKER["trend_media"](safe_media, direct)
-        duration, frames = WORKER["sample_file"](media, direct, adaptive=True)
-        return duration, frames, WORKER["contact_sheet"](frames, direct)
+        media = WORKER["trend_media"](safe_media, media_folder)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(f"{source['key']}: direct media unavailable ({type(exc).__name__}); trying yt-dlp", flush=True)
-        downloaded = folder / "downloaded-media"
-        downloaded.mkdir()
-        media = WORKER["public_post_media"](source, downloaded)
-        duration, frames = WORKER["sample_file"](media, downloaded, adaptive=True)
-        return duration, frames, WORKER["contact_sheet"](frames, downloaded)
+        media_folder = folder / "downloaded-media"
+        media_folder.mkdir()
+        media = WORKER["public_post_media"](source, media_folder)
+    duration, frames = WORKER["sample_file"](media, media_folder, adaptive=True)
+    return duration, frames, WORKER["contact_sheet"](frames, media_folder)
 
 
 def process(item, *, player_only=False):
