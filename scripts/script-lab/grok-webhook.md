@@ -10,9 +10,18 @@ curl --fail --silent --show-error \
   "$payloadUrl" -o script-lab-payload.json
 ```
 
-The file contains `{ jobId, callbackUrl, params }`. Verify that the job ID matches the notification. Read `params.trend_references` and the selected examples before drafting, alongside the plan, original requirements, attachments and active constraints. Retry a transient fetch failure before generating. The payload stays available while the job is pending. A stopped, completed or failed job returns HTTP 410.
+The file contains `{ jobId, params }` and may also include `callbackUrl`. Always keep the callback URL from the notification. Verify that the job ID matches the notification. Read `params.trend_references` and the selected examples before drafting, alongside the plan, original requirements, attachments and active constraints. Retry a transient fetch failure before generating. The payload stays available while the job is pending. A stopped, completed or failed job returns HTTP 410.
 
-Send the completed result to `https://public.emw3-dashboard.win/api/script-lab/callback` with `Content-Type: application/json` and `X-Callback-Secret: <SCRIPT_LAB_CALLBACK_SECRET>`. A callback does not require a user session. A 422 means the result was invalid and can be corrected and sent again under the same job ID. A 200 acknowledges the callback, including retries for terminal jobs.
+Send the completed result to the exact `callbackUrl` in the webhook notification with `Content-Type: application/json` and `X-Callback-Secret: <SCRIPT_LAB_CALLBACK_SECRET>`. A callback does not require a user session. A 422 means the result was invalid and can be corrected and sent again under the same job ID. A 200 acknowledges the callback, including retries for terminal jobs.
+
+## Choose the workflow from `params.kind`
+
+| Kind | When the site sends it | What the bot returns |
+| --- | --- | --- |
+| `rule_recommendation` | The user asks Grok for help choosing rules | A suggested set of rule changes |
+| `script` | The user clicks the final **Confirm and generate** button after reviewing the rule summary | The existing `scripts` array, with storyboards and compliance results |
+
+Accepting or rejecting a recommendation only updates or retains the choices on the page. Showing the rule summary also leaves generation pending on user confirmation. Wait for a new `script` notification with its own job ID before writing any scripts.
 
 ## Script callbacks
 
@@ -99,3 +108,25 @@ GROK_BOT_WEBHOOK_URLS='{"default":"https://bot.example.com/general","ellie-brook
 Create Ellie’s Bot with the [Ellie Brooks instructions](./agents/ellie-brooks.md), then use its unique URL under `ellie-brooks`. Script Lab includes the selected profile as `params.persona` with `id`, `character` and `shoot`. A structured profile also includes `settings` with the introduction and the motivation, production and market adaptation tables. Use these current settings as the character reference. Each confirmed batch uses one persona, and each selected persona requires its own entry in the URL map.
 
 The internal Dashboard polls `GET /api/script-lab/jobs/[id]` every five seconds while a Grok job is pending. Status access is limited to the account that submitted the job. Five minutes without a result triggers a retry message in the browser. A completed callback can still arrive after the browser stops waiting. Stopping a Grok batch suppresses its late results in Script Lab.
+
+## Rule recommendation callbacks
+
+Set `SCRIPT_LAB_GROK_PLAN_ORIGIN` to the origin that forwards Grok requests to your local Next.js preview. Use an HTTPS tunnel for the real Grok Bot or a loopback origin for a local test receiver. On the two hosted sites, use the exact callback and payload URLs supplied by the site that issued the recommendation. Both sites use the existing server-side Grok webhook and callback credentials. Both URLs in a recommendation notification include `mode=rule-recommendation`. For local testing, forward only the recommendation payload and callback routes.
+
+The bot fetches `payloadUrl` with `X-Callback-Secret`. When `params.kind` is `rule_recommendation`, return rule changes only. POST to the supplied `callbackUrl` with the same secret. Use catalog IDs from the payload.
+
+```json
+{
+  "jobId": "<jobId>",
+  "status": "done",
+  "recommendation": {
+    "reply": "I recommend switching to the UK market.",
+    "enableRuleIds": ["<UK rule ID>"],
+    "disableRuleIds": ["<previous market rule ID>"]
+  }
+}
+```
+
+Both arrays are required and may be empty. Use the exact `id` from `params.catalog`, with no duplicates and no ID in both arrays. Recommend changes against `params.selectedRuleIds` and the rule IDs in `params.draft`. To replace a market, include the new market in `enableRuleIds` and the previous one in `disableRuleIds`. Include the optional integer `recommendation.count` only when the user requests a different script count. Keep the reply in the user’s language.
+
+A successful recommendation callback returns HTTP 200 with `{"accepted":true}`. If the recommendation is invalid, correct it and retry the same job on HTTP 422. On failure, use `{"jobId":"<jobId>","status":"failed","error":"<reason>"}`. A recommendation job that has been closed or stopped returns HTTP 404. The existing script callback format above is unchanged.

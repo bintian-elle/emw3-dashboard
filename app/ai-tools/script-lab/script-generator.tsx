@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useRef, useState } from "react";
-import { Check, ChevronDown, ChevronRight, Pencil, Plus, Sparkles, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { CustomerAccount } from "@/app/script-lab/customer-account";
 import { Card } from "@/components/ui/card";
@@ -487,18 +487,6 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
           </Card>
         </aside>}
       </div>
-      {!resultUrl && <footer className={studioStyles.generationFooter}>
-        <span className={studioStyles.generationCount}>
-          {inProgress ? t(["Generation in progress", "正在生成"]) : studio.validCount
-            ? t([`${studio.scriptCount} scripts planned`, `计划生成 ${studio.scriptCount} 条剧本`]) : null}
-        </span>
-        <button type="button" className={rulesStyles.primary}
-          disabled={!canEdit || preparing || inProgress || !studio.validCount || !parsePlan(studio.currentPlan)}
-          onClick={() => reviewPlan(studio.currentPlan)}>
-          <Sparkles size={16} aria-hidden="true" />
-          {t(["Confirm plan and generate", "确认计划并生成"])}
-        </button>
-      </footer>}
       {contextDialog === "rules" && <StudioDialog wide title={t(["Configure rules", "配置完整规则"])} onClose={() => setContextDialog(undefined)}>
         <div className={studioStyles.referenceVariables}>
           <div ref={cascadeRef} className={`${styles.cascade} ${styles.referenceCascade}`} data-mobile-step={mobileStep}>{variablePanels}</div>
@@ -512,13 +500,17 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         <section aria-label={t(["Conversations", "对话历史"])}>
           <h3>{t(["Conversations", "对话历史"])}</h3>
           {!studio.history.some(entry => entry.messages.length) && <p>{t(["No archived conversations in this browser.", "此浏览器暂无已归档的对话。"])}</p>}
-          <ul className={studioStyles.historyList}>{studio.history.filter(entry => entry.messages.length).map(entry => <li key={entry.id}>
+          <ul className={studioStyles.historyList}>{studio.history.filter(entry => entry.messages.length).map(entry => <li key={entry.id} className={studioStyles.historyConversation}>
             <button type="button" disabled={studio.thinking || preparing || inProgress} onClick={() => {
               adoptPlan(studio.restoreConversation(entry), true);
               setChatVersion(version => version + 1);
               setContextDialog(undefined);
             }}><strong>{entry.messages[0]?.text || t(["Script batch", "剧本批次"])}</strong>
               <time dateTime={entry.at}>{formatHistoryTime(entry.at)}</time></button>
+            <button type="button" className={studioStyles.deleteConversation}
+              aria-label={t([`Delete conversation from ${formatHistoryTime(entry.at)}`, `删除 ${formatHistoryTime(entry.at)} 的对话`])}
+              title={t(["Delete conversation", "删除对话"])}
+              onClick={() => studio.deleteConversation(entry.id)}><Trash2 size={14} aria-hidden="true" /></button>
           </li>)}</ul>
         </section>
         {canManage && <section className={studioStyles.batchHistory} aria-label={t(["Generated batches", "生成批次"])}>

@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLocalScriptLabHost } from "@/lib/script-lab-host";
 import { listInternalVideoReferences, suggestInternalVideoPlan } from "@/lib/script-lab-internal-plan";
+import { suggestGrokPlan } from "@/lib/script-lab-grok-plan";
 import { getVideoActor } from "@/lib/script-lab-video-actor";
 import { parsePlan, videoChatUpload, type VideoChatMessage } from "@/lib/script-lab-video-plan";
 
@@ -39,6 +40,7 @@ export async function postVideoPlan(request: NextRequest, visibility: "public" |
           entry.attachments.every(file => file && typeof file.name === "string" && file.name.length <= 180 &&
             typeof file.content === "string" && Boolean(file.content.trim()) && file.content.length <= videoChatUpload.maxCharacters)))) return reply({ error: "invalid_request" }, 400);
     const input = { ...plan, messages };
+    const suggest = "provider" in body && body.provider === "grok" ? suggestGrokPlan : suggestInternalVideoPlan;
     if (request.headers.get("x-script-lab-keepalive") === "1") {
       const encoder = new TextEncoder();
       const controller = new AbortController();
@@ -50,7 +52,7 @@ export async function postVideoPlan(request: NextRequest, visibility: "public" |
           const interval = setInterval(heartbeat, 10_000);
           const stop = () => clearInterval(interval);
           signal.addEventListener("abort", stop, { once: true });
-          void suggestInternalVideoPlan(input, signal, visibility)
+          void suggest(input, signal, visibility)
             .catch(error => ({ error: videoPlanError(error) }))
             .then(result => {
               stop();
@@ -66,7 +68,7 @@ export async function postVideoPlan(request: NextRequest, visibility: "public" |
         "X-Accel-Buffering": "no",
       } });
     }
-    return reply(await suggestInternalVideoPlan(input, request.signal, visibility));
+    return reply(await suggest(input, request.signal, visibility));
   } catch (error) {
     if (error instanceof SyntaxError) return reply({ error: "invalid_request" }, 400);
     const code = videoPlanError(error);
@@ -76,6 +78,6 @@ export async function postVideoPlan(request: NextRequest, visibility: "public" |
 
 function videoPlanError(error: unknown) {
   const code = error instanceof Error ? error.message : "";
-  return ["reference_unavailable", "persona_unavailable", "invalid_ai_plan", "planner_timeout"].includes(code)
+  return ["reference_unavailable", "persona_unavailable", "invalid_ai_plan", "planner_timeout", "grok_plan_not_configured", "grok_plan_failed"].includes(code)
     ? code : "planner_unavailable";
 }

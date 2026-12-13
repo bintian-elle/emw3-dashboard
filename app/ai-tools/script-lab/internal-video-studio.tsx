@@ -1,8 +1,8 @@
 "use client";
 
 import { ArrowUp, FileText, Plus, Sparkles, Square, X } from "lucide-react";
-import { Dialog } from "radix-ui";
-import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { Dialog, DropdownMenu } from "radix-ui";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { videoExampleUrlInMessage } from "@/lib/script-lab-video-example";
@@ -20,6 +20,8 @@ import buttons from "./rules.module.css";
 import styles from "./internal-video-studio.module.css";
 
 type Translate = (value: LocalizedText) => string;
+type PlanningEngine = "grok" | "chatgpt";
+type RuleRecommendation = { enableRuleIds: string[]; disableRuleIds: string[]; count?: number };
 type Selections = { exampleIds: string[]; trendIds: string[] };
 type ArchivedChat = { id: string; at: string; messages: VideoChatMessage[]; plan: VideoPlan; jobId?: string };
 type StudioDraft = Omit<VideoPlan, "ruleIds" | "personaId"> & { personaId?: string | null; customReferences?: (keyof Selections)[] };
@@ -60,12 +62,14 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
   const history = parseStored<ArchivedChat[]>(useGeneratorStorage(historyKey)) ?? [];
   const setMessages = (next: VideoChatMessage[]) => writeGeneratorStorage(messageKey, JSON.stringify(next));
   const conversationKey = `${storageKey}:conversation-id`;
+  const deletedConversationKey = `${historyKey}:deleted-active`;
 
   function archiveConversation(plan = currentPlan, jobId?: string) {
     const transcript = parseStored<VideoChatMessage[]>(readGeneratorStorage(messageKey)) ?? [];
     if (!transcript.length) return;
     const at = new Date().toISOString();
     const id = readGeneratorStorage(conversationKey) || globalThis.crypto?.randomUUID?.() || at;
+    if (id === readGeneratorStorage(deletedConversationKey)) return;
     const archived = parseStored<ArchivedChat[]>(readGeneratorStorage(historyKey)) ?? [];
     const previous = archived.find(entry => entry.id === id);
     const entry = { id, at: previous?.at ?? at, messages: transcript, plan: jobId ? plan : previous?.jobId ? previous.plan : plan,
@@ -73,7 +77,9 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     writeGeneratorStorage(historyKey, JSON.stringify([entry, ...archived.filter(row => row.id !== id)].slice(0, 25)));
     writeGeneratorStorage(conversationKey, id);
   }
-  const [suggestion, setSuggestion] = useState<VideoPlan>();
+  const [recommendation, setRecommendation] = useState<RuleRecommendation>();
+  const [readyToReview, setReadyToReview] = useState(false);
+  const [engine, setEngine] = useState<PlanningEngine>("grok");
   const [thinking, setThinking] = useState(false);
   const [planningTime, setPlanningTime] = useState<{ started: string; finished?: string }>();
   const [stopped, setStopped] = useState(false);
@@ -131,15 +137,21 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     setMessages(conversation);
     setStopped(false);
     setChatError("");
-    setSuggestion(undefined);
+    setRecommendation(undefined);
+    setReadyToReview(false);
     setPlanningTime(undefined);
+    if (!attachments.length && /^(?:(?:(?:请|帮我)\s*)?(?:直接\s*)?生成(?:剧本)?|(?:please )?generate(?: scripts)?)[。.!！]?$/i.test(text)) {
+      setMessages([...conversation, { role: "assistant", text: t(["Review the current rules before generating.", "请确认当前规则，确认后即可生成。"]) }]);
+      setReadyToReview(true);
+      return;
+    }
     const previous = messages.at(-1);
     const direct = attachments.length ? undefined : directVideoPlanEdit(text, currentPlan, rules, previous?.role === "assistant" ? previous.text : undefined);
     if (direct) {
       setMessages([...conversation, { role: "assistant", text: direct.reply }]);
       if (direct.kind === "plan") {
         applyPlan?.(direct.plan);
-        setSuggestion(direct.plan);
+        setReadyToReview(true);
       }
       return;
     }
@@ -171,21 +183,33 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       };
       const response = await fetch(planEndpoint, {
         method: "POST", signal: controller.signal, headers: { "Content-Type": "application/json", "X-Script-Lab-Keepalive": "1" },
-        body: JSON.stringify({ messages: conversation.slice(attachments.length || conversation.some(entry => entry.attachments?.length) ? -7 : -21), plan: proposal }),
+        body: JSON.stringify({ provider: engine, messages: conversation.slice(attachments.length || conversation.some(entry => entry.attachments?.length) ? -7 : -21), plan: proposal }),
       });
-      const result = await response.json() as { kind?: "plan" | "question"; plan?: VideoPlan; reply?: string; error?: string };
+      const result = await response.json() as Partial<RuleRecommendation> & {
+        kind?: "plan" | "question" | "recommendation"; plan?: VideoPlan; reply?: string; error?: string;
+      };
       if (controller.signal.aborted) return;
       if (!response.ok || result.error) throw new Error(result.error ?? "planner_unavailable");
-      if (!result.reply || (result.kind !== "question" && !result.plan)) throw new Error("invalid_ai_plan");
+      if (!result.reply) throw new Error("invalid_ai_plan");
+      if (result.kind === "recommendation" && Array.isArray(result.enableRuleIds) && Array.isArray(result.disableRuleIds)) {
+        setRecommendation({ enableRuleIds: result.enableRuleIds, disableRuleIds: result.disableRuleIds, count: result.count });
+      } else if (result.kind === "plan" && result.plan) {
+        const before = new Set([...proposal.ruleIds, ...proposal.directions.flatMap(group => group.ruleIds)]);
+        const after = new Set([...result.plan.ruleIds, ...result.plan.directions.flatMap(group => group.ruleIds)]);
+        const count = planCount(result.plan.directions);
+        setRecommendation({
+          enableRuleIds: [...after].filter(id => !before.has(id)),
+          disableRuleIds: [...before].filter(id => !after.has(id)),
+          ...(count !== planCount(proposal.directions) && { count }),
+        });
+      } else if (result.kind !== "question") throw new Error("invalid_ai_plan");
       setMessages([...conversation, { role: "assistant", text: result.reply }]);
-      if (result.kind === "plan" && result.plan) {
-        applyPlan?.(result.plan);
-        setSuggestion(result.plan);
-      }
     } catch (error) {
       if (controller.signal.aborted) return;
       const code = error instanceof Error ? error.message : "";
-      if (code === "invalid_ai_plan") {
+      if (code === "grok_plan_not_configured") {
+        setChatError(t(["Grok recommendations are not configured for this site. You can choose AI Video.", "当前站点的 Grok 推荐尚未配置，你可以切换到 AI Video。"]));
+      } else if (code === "invalid_ai_plan") {
         setMessages([...conversation, { role: "assistant", text: t([
           "I couldn’t match the draft to the available options. Which market, pain point and script count should I use?",
           "这次的方案没能匹配页面上的选项。你想用哪个市场、解决哪个痛点、生成几条剧本？",
@@ -216,12 +240,11 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     save({ ...currentPlan, [kind]: ids }, [...new Set([...(draft.customReferences ?? []), kind])]);
   }
 
-  const suggestionPlan = suggestion && { ...suggestion, exampleIds, trendIds, personaId };
   return {
     currentPlan, options, failed, reload: () => { optionsController.current?.abort(); setAttempt(value => value + 1); },
     directions, setDirections: (next: VideoDirection[]) => save({ ...currentPlan, directions: next }),
     scriptCount: invalidCount ?? planCount(directions), validCount: invalidCount === undefined, changeScriptCount,
-    setPersona: (id: string | null) => { save({ ...currentPlan, personaId: id }); setSuggestion(undefined); },
+    setPersona: (id: string | null) => { save({ ...currentPlan, personaId: id }); },
     exampleIds, trendIds, toggleReference(kind: keyof Selections, id: string) {
       const set = new Set(currentPlan[kind]);
       if (!set.delete(id)) set.add(id);
@@ -231,7 +254,31 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       const ids = new Set(options?.trends.filter(option => option.source === source).map(option => option.id));
       setReferences("trendIds", enabled ? [...new Set([...trendIds, ...ids])] : trendIds.filter(id => !ids.has(id)));
     },
-    messages, thinking, planningTime, stopped, chatError, talk, stopPlanning, suggestionPlan, history, archiveConversation,
+    messages, thinking, planningTime, stopped, chatError, talk, stopPlanning, recommendation, readyToReview, engine, setEngine, history, archiveConversation,
+    deleteConversation(id: string) {
+      const archived = parseStored<ArchivedChat[]>(readGeneratorStorage(historyKey)) ?? [];
+      if (readGeneratorStorage(conversationKey) === id) writeGeneratorStorage(deletedConversationKey, id);
+      writeGeneratorStorage(historyKey, JSON.stringify(archived.filter(entry => entry.id !== id)));
+    },
+    resolveRecommendation(accept: boolean, applyPlan: (plan: VideoPlan) => void) {
+      if (!recommendation) return;
+      if (accept) {
+        const removed = new Set(recommendation.disableRuleIds);
+        const next = { ...currentPlan,
+          ruleIds: [...new Set([...currentPlan.ruleIds.filter(id => !removed.has(id)), ...recommendation.enableRuleIds])],
+          directions: currentPlan.directions.map(group => ({ ...group, ruleIds: group.ruleIds.filter(id => !removed.has(id)) })),
+        };
+        if (recommendation.count !== undefined) {
+          const count = recommendation.count;
+          next.directions = next.directions.slice(0, count).map((group, index, groups) => ({
+            ...group, count: Math.floor(count / groups.length) + Number(index < count % groups.length),
+          }));
+        }
+        applyPlan(next);
+      }
+      setRecommendation(undefined);
+      setReadyToReview(true);
+    },
     newConversation() {
       chatController.current?.abort();
       chatController.current = null;
@@ -240,10 +287,11 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       setStopped(false);
       archiveConversation();
       setMessages([]);
+      setRecommendation(undefined);
+      setReadyToReview(false);
       writeGeneratorStorage(conversationKey, "");
       save({ ...currentPlan, directions: [defaultDirection] });
       setInvalidCount(undefined);
-      setSuggestion(undefined);
       setChatError("");
     },
     restoreConversation(entry: ArchivedChat) {
@@ -254,11 +302,13 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       setStopped(false);
       archiveConversation();
       setMessages(entry.messages);
+      setRecommendation(undefined);
+      setReadyToReview(false);
       writeGeneratorStorage(conversationKey, entry.id);
       setChatError("");
       return entry.plan;
     },
-    accept(plan: VideoPlan, restoreReferences = false) { save(plan, restoreReferences ? ["exampleIds", "trendIds"] : draft.customReferences); setSuggestion(undefined); setInvalidCount(undefined); },
+    accept(plan: VideoPlan, restoreReferences = false) { save(plan, restoreReferences ? ["exampleIds", "trendIds"] : draft.customReferences); setInvalidCount(undefined); },
   };
 }
 
@@ -370,14 +420,18 @@ export function InternalVideoBatchSettings({ studio, t, hidePersona = false }: {
   </div>;
 }
 
-export function VideoChatComposer({ text, setText, disabled, t, placeholder, onReferences, onSend, onStop }: {
+export function VideoChatComposer({ text, setText, disabled, t, placeholder, onReferences, onSend, onStop, engineControl }: {
   text: string; setText: (text: string) => void; disabled: boolean; t: Translate; placeholder: string;
   onReferences?: () => void; onSend: (text: string, attachments: VideoChatAttachment[]) => void; onStop?: () => void;
+  engineControl?: { value: PlanningEngine; onChange: (engine: PlanningEngine) => void };
 }) {
   const [attachments, setAttachments] = useState<VideoChatAttachment[]>([]);
   const [uploadError, setUploadError] = useState("");
   const [reading, setReading] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const engineSelected = useRef(false);
+  const engineName = engineControl?.value === "chatgpt" ? "AI Video" : "Grok Bot";
   const canSend = !disabled && !reading && (Boolean(text.trim()) || attachments.length > 0);
 
   async function attach(event: ChangeEvent<HTMLInputElement>) {
@@ -420,7 +474,7 @@ export function VideoChatComposer({ text, setText, disabled, t, placeholder, onR
           <button type="button" aria-label={t([`Remove ${file.name}`, `移除 ${file.name}`])} onClick={() => setAttachments(current => current.filter((_, position) => position !== index))}><X size={14} aria-hidden="true" /></button>
         </li>)}
       </ul>}
-      <textarea rows={2} value={text} maxLength={2000} aria-label={t(["Message AI Video", "发给 AI Video"])}
+      <textarea ref={input} rows={2} value={text} maxLength={2000} aria-label={t(["Message", "输入消息"])}
         placeholder={placeholder}
         onKeyDown={event => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -434,6 +488,26 @@ export function VideoChatComposer({ text, setText, disabled, t, placeholder, onR
           title={t(["Upload TXT, Markdown, CSV or JSON", "上传 TXT、Markdown、CSV 或 JSON"])}
           disabled={disabled || reading || attachments.length >= videoChatUpload.maxFiles}
           onClick={() => picker.current?.click()}><Plus size={20} aria-hidden="true" /></button>
+        {engineControl && <DropdownMenu.Root>
+        <DropdownMenu.Trigger className={styles.engineSelect} disabled={disabled}
+          aria-label={`${t(["Planning engine", "规则推荐引擎"])} · ${engineName}`}>{engineName}</DropdownMenu.Trigger>
+        <DropdownMenu.Portal>
+          <DropdownMenu.Content className={styles.engineMenu} side="top" align="end" sideOffset={6}
+            onCloseAutoFocus={event => {
+              if (!engineSelected.current) return;
+              engineSelected.current = false;
+              event.preventDefault();
+              input.current?.focus({ preventScroll: true });
+            }}>
+            <DropdownMenu.RadioGroup value={engineControl.value} onValueChange={value => engineControl.onChange(value === "chatgpt" ? "chatgpt" : "grok")}>
+              {(["grok", "chatgpt"] as const).map(engine => <DropdownMenu.RadioItem key={engine} value={engine}
+                onSelect={() => { engineSelected.current = true; }}>
+                {engine === "grok" ? "Grok Bot" : "AI Video"}
+              </DropdownMenu.RadioItem>)}
+            </DropdownMenu.RadioGroup>
+          </DropdownMenu.Content>
+        </DropdownMenu.Portal>
+      </DropdownMenu.Root>}
         {onStop ? <button className={styles.sendButton} type="button" onClick={onStop}
           aria-label={t(["Stop response", "停止回复"])} title={t(["Stop response", "停止回复"])}><Square size={15} fill="currentColor" aria-hidden="true" /></button>
           : <button className={styles.sendButton} type="submit" disabled={!canSend}
@@ -452,45 +526,62 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
   const [text, setText] = useState("");
   const titleId = useId();
   const log = useRef<HTMLDivElement>(null);
-  const followLatest = useRef(true);
-  const suggestedVariables = studio.suggestionPlan && planVariableLabels(studio.suggestionPlan, variableLabel);
+  const followLatest = useRef(false);
+  const engineName = studio.engine === "grok" ? "Grok Bot" : "AI Video";
+  const labels = (ids: string[]) => ids.map(id => variableLabel(id) || id).join(" · ");
+  const recommendation = studio.recommendation;
+  useLayoutEffect(() => {
+    if (log.current) log.current.scrollTop = 0;
+  }, []);
   useEffect(() => {
     if (followLatest.current && log.current) log.current.scrollTop = log.current.scrollHeight;
-  }, [studio.messages, studio.thinking, studio.suggestionPlan?.directions, studio.chatError]);
+  }, [studio.messages, studio.thinking, studio.recommendation, studio.readyToReview, studio.chatError]);
 
   return <Card className={styles.chat} role="region" aria-labelledby={titleId}>
     <header className={styles.chatHeading}>
       <span className={styles.chatIcon}><Sparkles size={18} aria-hidden="true" /></span>
-      <h2 id={titleId}>AI Video</h2><div className={styles.chatTools}>{tools}</div>
+      <h2 id={titleId}>{engineName}</h2><div className={styles.chatTools}>{tools}</div>
     </header>
-    <div className={styles.chatLog} ref={log} role="log" aria-label={t(["AI Video conversation", "AI Video 对话记录"])}
+    <div className={styles.chatLog} ref={log} role="log" aria-label={t(["Planning conversation", "规则对话记录"])}
       tabIndex={0} onScroll={event => {
         const { clientHeight, scrollHeight, scrollTop } = event.currentTarget;
         followLatest.current = scrollHeight - scrollTop - clientHeight < 32;
       }}>
-      {!studio.messages.length && <div className={styles.chatWelcome}>
-        <p role={freshConversation ? "status" : undefined}>{freshConversation
+      <div className={styles.chatWelcome}>
+        <p role={freshConversation && !studio.messages.length ? "status" : undefined}>{freshConversation && !studio.messages.length
           ? t(["New conversation started", "已开启新对话"])
           : t(["What videos would you like to make?", "你想做什么样的视频？"])}</p>
         <span>{t(["Share your audience, ideas, or target script count to draft a plan.", "告诉我目标人群、想用的创意或剧本条数。"])}</span>
-      </div>}
+      </div>
       {studio.messages.map((message, index) => <div className={styles.chatMessage} data-role={message.role} key={index}>
-        <strong>{message.role === "user" ? t(["You", "你"]) : "AI Video"}</strong><p>{message.text}{message.attachments?.map((file, index) => <span className={styles.chatAttachment} key={index}><FileText size={13} aria-hidden="true" />{file.name}</span>)}</p>
+        <strong>{message.role === "user" ? t(["You", "你"]) : t(["Assistant", "助手"])}</strong><p>{message.text}{message.attachments?.map((file, index) => <span className={styles.chatAttachment} key={index}><FileText size={13} aria-hidden="true" />{file.name}</span>)}</p>
       </div>)}
       {(studio.thinking || studio.stopped || studio.planningTime) && <p role="status" className={styles.muted}>
         {studio.thinking
-          ? t(["AI Video is drafting a plan…", "AI Video 正在拟定方案…"])
+          ? t([`${engineName} is reviewing the rules…`, `${engineName} 正在推荐规则…`])
           : studio.stopped && t(["Response stopped", "已停止回复"])}
         {studio.planningTime && <GenerationElapsed {...studio.planningTime} t={t} prefix={studio.thinking || studio.stopped ? " · " : ""} />}
       </p>}
       {studio.chatError && <p role="alert" className={buttons.error}>{studio.chatError}</p>}
-      {studio.suggestionPlan && <div className={styles.proposal}>
+      {recommendation && <div className={styles.proposal}>
         <div>
-          <b>{t([`Plan updated · ${planCount(studio.suggestionPlan.directions)} scripts`, `已更新计划 · ${planCount(studio.suggestionPlan.directions)} 条剧本`])}</b>
-          {!!suggestedVariables?.length && <p className={styles.muted}>{suggestedVariables.join(" · ")}</p>}
+          <b>{t(["Recommended changes", "建议调整"])}</b>
+          <p>{t(["Enable", "勾选"])} · {labels(recommendation.enableRuleIds) || t(["None", "无"])}</p>
+          <p>{t(["Disable", "取消勾选"])} · {labels(recommendation.disableRuleIds) || t(["None", "无"])}</p>
+          {recommendation.count !== undefined && <p>{t([`Script count · ${recommendation.count}`, `剧本条数 · ${recommendation.count}`])}</p>}
         </div>
         <div className={styles.actions}>
-          <button type="button" className={buttons.primary} disabled={disabled} onClick={() => onReview(studio.currentPlan)}>{t(["Review AI plan", "确认 AI 方案"])}</button>
+          <button type="button" className={buttons.secondary} disabled={disabled} onClick={() => studio.resolveRecommendation(false, onAdopt)}>{t(["Reject", "拒绝建议"])}</button>
+          <button type="button" className={buttons.primary} disabled={disabled} onClick={() => studio.resolveRecommendation(true, onAdopt)}>{t(["Apply changes", "确认调整"])}</button>
+        </div>
+      </div>}
+      {studio.readyToReview && <div className={styles.proposal}>
+        <div>
+          <b>{t([`Current rules · ${studio.scriptCount} scripts`, `当前规则 · ${studio.scriptCount} 条剧本`])}</b>
+          <p>{labels([...new Set([...studio.currentPlan.ruleIds, ...studio.currentPlan.directions.flatMap(group => group.ruleIds)])]) || t(["No variables selected", "本轮未选变量"])}</p>
+        </div>
+        <div className={styles.actions}>
+          <button type="button" className={buttons.primary} disabled={disabled || !studio.validCount} onClick={() => onReview(studio.currentPlan)}>{t(["Review and generate", "查看规则并生成"])}</button>
         </div>
       </div>}
       {activity}
@@ -498,6 +589,7 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
     <div className={styles.composerDock}>
     <div className={styles.contextChips}>{context}</div>
     <VideoChatComposer text={text} setText={setText} disabled={disabled || studio.thinking} t={t}
+      engineControl={{ value: studio.engine, onChange: studio.setEngine }}
       onStop={studio.thinking ? studio.stopPlanning : undefined}
       placeholder={t(["Describe your plan changes · @ to choose references", "输入想调整的规则或计划 · @ 选择素材"])} onReferences={onReferences}
       onSend={(value, files) => {

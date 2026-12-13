@@ -1,4 +1,5 @@
 import { grokPrivateReply as reply, validGrokCallbackSecret } from "@/lib/script-lab-grok-auth";
+import { finishGrokPlan } from "@/lib/script-lab-grok-plan";
 import { parseGrokResult } from "@/lib/script-lab-grok-result";
 import { finishGrokJob, getGrokTask } from "@/lib/script-lab-grok-store";
 import { videoIdPattern } from "@/lib/script-lab-video-jobs";
@@ -35,6 +36,12 @@ export async function POST(request: Request) {
 
   if (!body || typeof body.jobId !== "string" || !videoIdPattern.test(body.jobId) || (body.status !== "done" && body.status !== "failed")) {
     return reply({ error: "invalid_request" }, 400);
+  }
+
+  if (new URL(request.url).searchParams.get("mode") === "rule-recommendation") {
+    const outcome = finishGrokPlan(body.jobId, body);
+    return outcome === "accepted" ? reply({ accepted: true }) :
+      outcome === "invalid" ? reply({ error: "invalid_recommendation" }, 422) : reply({ error: "job_not_found" }, 404);
   }
 
   try {

@@ -1,4 +1,4 @@
-import { isLocalScriptLabHost, scriptLabCookie, scriptLabLanguageCookie, SCRIPT_LAB_COMPANY_COOKIE, SCRIPT_LAB_LOCAL_COMPANY_COOKIE, SCRIPT_LAB_PUBLIC_HOST } from "@/lib/script-lab-host";
+import { isLocalScriptLabHost, scriptLabCookie, scriptLabLanguageCookie, SCRIPT_LAB_COMPANY_COOKIE, SCRIPT_LAB_COMPANY_ORIGIN, SCRIPT_LAB_LOCAL_COMPANY_COOKIE, SCRIPT_LAB_PUBLIC_HOST } from "@/lib/script-lab-host";
 import { isPublicScriptLabSectionPath } from "@/lib/script-lab-navigation";
 import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, readSession, safeReturnPath } from "@/lib/site-auth";
@@ -32,7 +32,13 @@ export async function proxy(request: NextRequest) {
   const publicScriptLabHost = host === SCRIPT_LAB_PUBLIC_HOST;
   const grokCallback = pathname === "/api/script-lab/callback" && request.method === "POST";
   const grokPayload = /^\/api\/script-lab\/jobs\/[\da-f-]{36}\/payload$/i.test(pathname) && request.method === "GET";
-  if ((grokCallback || grokPayload) && (publicScriptLabHost || isLocalScriptLabHost(host))) {
+  const ruleRecommendation = request.nextUrl.searchParams.get("mode") === "rule-recommendation";
+  const developmentGrokOrigin = process.env.NODE_ENV === "development" && process.env.SCRIPT_LAB_GROK_PLAN_ORIGIN;
+  const developmentGrokCallback = Boolean((grokCallback || grokPayload) && developmentGrokOrigin &&
+    ruleRecommendation &&
+    URL.parse(developmentGrokOrigin)?.host.toLowerCase() === host);
+  if ((grokCallback || grokPayload) && (publicScriptLabHost || isLocalScriptLabHost(host) ||
+      developmentGrokCallback || (ruleRecommendation && host === new URL(SCRIPT_LAB_COMPANY_ORIGIN).host))) {
     const headers = new Headers(request.headers);
     headers.delete("cookie");
     headers.delete("authorization");

@@ -31,7 +31,7 @@ export async function getGrokJob(jobId: string, email: string, visibility: Scrip
   return row;
 }
 
-function resolveWebhook(personaId: string | undefined) {
+export function resolveWebhook(personaId: string | undefined) {
   const configured = process.env.GROK_BOT_WEBHOOK_URLS?.trim();
   let urls: Record<string, unknown> = {};
   if (configured) {
