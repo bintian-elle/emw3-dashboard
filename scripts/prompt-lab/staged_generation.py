@@ -29,7 +29,7 @@ def visual_analysis_instructions(job):
         'replacement or comparison creatives outside the test. Authorized background and '
         'market research may inform context only. If test asset membership cannot be confirmed, '
         'skip the asset and state the gap only if it affects the decision.'
-        '\n\nSupplemental chart provenance: source.reference must be an absolute, '
+        '\n\nUse the registered presentation_datasets first, including program-calculated CPC where available. Never repackage frozen_input as a supplemental dataset or cite local paths. If a snapshot metric is not registered, explain it in prose rather than creating a new chart. Supplemental chart provenance: source.reference must be an absolute, '
         'credential-free URI. For Google Ads use the actual HTTPS API endpoint; '
         'put query descriptions and fingerprints in source.request. For entities, copy exact campaign identifiers from supplemental_dataset_policy.entities; ad and asset IDs belong in the evidence description. '
         'If a source cannot be identified by a verified URI, do not include it as a supplemental chart dataset.'

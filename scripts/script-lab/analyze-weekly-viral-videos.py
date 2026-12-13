@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Analyze only new public posts in the current weekly Viral Format batch."""
+import argparse
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import re
 import runpy
 import signal
 import subprocess
@@ -39,20 +41,27 @@ def run_analysis_model(output, sheet, post_id, duration):
             raise subprocess.CalledProcessError(process.returncode, command, stderr=stderr)
 
 
-def analyze(item):
+def analyze(item, *, player_only=False):
     source = WORKER["source_from_url"](item["url"])
     if item["id"] != f"viral-format:{source['key']}":
         raise ValueError("Original post ID does not match")
     with tempfile.TemporaryDirectory(prefix="script-lab-viral-analysis-") as tmp:
         folder = Path(tmp)
         try:
-            duration, frames = sample_public_media(source, folder)
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             completed = subprocess.run(["node", str(ROOT / "capture-youtube-example.mjs"),
-                source["id"], str(folder), source["platform"]], timeout=155, check=True, capture_output=True, text=True)
+                source["id"], str(folder), source["platform"], item["url"]],
+                timeout=250, check=True, capture_output=True, text=True)
             decoded = json.loads(completed.stdout)
             duration = decoded["duration"]
             frames = [(frame["time"], folder / frame["file"]) for frame in decoded["frames"]]
+            print(f"{item['id']}: player confirmed, {len(frames)} captured frames", flush=True)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            detail = next((line.strip() for line in (getattr(exc, "stderr", "") or "").splitlines()
+                           if re.match(r"^[A-Za-z]*Error:", line)), type(exc).__name__)
+            print(f"{item['id']}: embedded player: {detail}", flush=True)
+            if player_only:
+                return None
+            duration, frames = sample_public_media(source, folder)
         sheet = WORKER["contact_sheet"](frames, folder)
         print(f"{item['id']}: sampled {len(frames)} frames", flush=True)
         post_id = source["id"]
@@ -93,9 +102,11 @@ def sample_public_media(source, folder):
     return WORKER["sample_file"](media, folder, adaptive=True)
 
 
-def process(item):
+def process(item, *, player_only=False):
     try:
-        result = analyze(item)
+        result = analyze(item, player_only=player_only)
+        if result is None:
+            return False
         result["analysisBasis"] = "video"
         db(f"""
             WITH saved AS (
@@ -118,15 +129,21 @@ def process(item):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--player-only", action="store_true")
+    parser.add_argument("--platform", choices=("instagram", "tiktok"))
+    args = parser.parse_args()
     rows = db("""
       SELECT item FROM script_lab.trend_references
       WHERE id LIKE 'viral-format:%' AND expires_at>now()
         AND item#>'{videoAnalysis,sourceBreakdown}' IS NULL
       ORDER BY checked_at DESC, id;
     """)
+    if args.platform:
+        rows = [item for item in rows if item["id"].startswith(f"viral-format:{args.platform}:")]
     print(f"Weekly videos needing original analysis: {len(rows)}", flush=True)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        outcomes = list(pool.map(process, rows))
+        outcomes = list(pool.map(lambda row: process(row, player_only=args.player_only), rows))
     print(f"AI Video completed {sum(outcomes)}/{len(outcomes)}", flush=True)
     return 0 if all(outcomes) else 1
 

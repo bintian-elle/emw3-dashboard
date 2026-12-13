@@ -1,8 +1,9 @@
+import {prepareOptionalChartEvidence,registerSnapshotChartMetrics} from '../../lib/testing-chart-evidence.ts';
 import env from '@next/env';import pg from 'pg';import {readFile,writeFile,mkdir,copyFile,rename,rm} from 'node:fs/promises';import {createHash} from 'node:crypto';import {execFile} from 'node:child_process';import {promisify} from 'node:util';import path from 'node:path';
 import {assembleTrialVisualResult,assembleSingleTrialVisualResult} from '../../lib/testing-prompt-trial-report.ts';
 import {orchestrateManualReports} from './manual-orchestration.mjs';
 import {storeReportBundle} from './report-store.mjs';
-import {collectCreativeEvidence} from './creative-evidence.mjs';
+import {collectCreativeEvidence,registerReportImages} from './creative-evidence.mjs';
 import {reportDatabaseConfig} from './report-database.mjs';
 import {buildAiDatasetPolicy} from '../../lib/testing-ai-datasets.ts';
 import {buildOverviewDatasets} from '../../lib/testing-overview-datasets.ts';
@@ -60,6 +61,8 @@ try{
   }
   const datasetPolicy=buildAiDatasetPolicy(job.frozen_input,channel,evidenceJobs);
   job.frozen_input.supplemental_dataset_policy=datasetPolicy;
+  job.frozen_input.visual_context.datasets=registerSnapshotChartMetrics(job.frozen_input.visual_context.datasets);
+  job.frozen_input.presentation_datasets=job.frozen_input.visual_context.datasets;
   job.id=`${id}-${channel}`;job.frozen_input.visual_context.run_id=id;
   await writeFile(path.join(folder,'input.json'),JSON.stringify(job),{mode:0o600});
   await copyFile(path.join(source,'native-preview.py'),path.join(folder,'native-preview.py'));await copyFile(path.join(source,'staged_generation.py'),path.join(folder,'staged_generation.py'));
@@ -70,6 +73,12 @@ try{
   }else await run(python,[path.join(folder,'native-preview.py'),'--root',folder]);
   const raw=JSON.parse(await readFile(path.join(folder,'result.json'),'utf8'));
   const context=job.frozen_input.visual_context,language=temporary?payload.language:'en';
+  await registerReportImages({
+   presentations:(temporary?[language]:['en','zh']).map(lang=>raw[lang]).filter(value=>value?.presentation),
+   frozen:job.frozen_input,output:path.join(folder,'media'),media,
+  });
+  context.datasets=prepareOptionalChartEvidence(raw.supplemental_datasets,datasetPolicy,context.datasets,(temporary?[language]:['en','zh']).map(lang=>raw[lang]?.presentation).filter(Boolean));
+  delete raw.supplemental_datasets;
   const reports=temporary?{[language]:assembleSingleTrialVisualResult(raw,context,language,id,datasetPolicy)}:assembleTrialVisualResult(raw,context,'en',id,datasetPolicy).reports;
   const expected=job.frozen_input.campaigns??[];for(const lang of temporary?[language]:['en','zh'])if(reports[lang].analysis.campaigns.length!==expected.length||reports[lang].analysis.campaigns.some(x=>!expected.includes(x.test_id)))throw Error('Campaign coverage mismatch');
   return reports;

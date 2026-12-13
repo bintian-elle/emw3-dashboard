@@ -1,34 +1,66 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-const [id, output, platform = "youtube"] = process.argv.slice(2);
+const [id, output, platform = "youtube", originalUrl] = process.argv.slice(2);
+const instagramPath = originalUrl?.match(/^https:\/\/(?:www\.)?instagram\.com(\/(?:reel|p)\/[A-Za-z0-9_-]+)\/?(?:[?#].*)?$/)?.[1];
+const tiktokPath = originalUrl?.match(/^https:\/\/(?:www\.)?tiktok\.com(\/@[\w.-]+\/video\/\d{15,24})\/?(?:[?#].*)?$/)?.[1];
 const videoUrl = platform === "youtube" && /^[A-Za-z0-9_-]{11}$/.test(id ?? "")
   ? `https://www.youtube.com/watch?v=${id}`
   : platform === "tiktok" && /^\d{15,24}$/.test(id ?? "")
-    ? `https://www.tiktok.com/player/v1/${id}?autoplay=1`
+    ? `https://www.tiktok.com/player/v1/${id}?autoplay=1&description=0`
     : platform === "instagram" && /^[A-Za-z0-9_-]{5,24}$/.test(id ?? "")
-      ? `https://www.instagram.com/p/${id}/embed/`
+      ? `https://www.instagram.com${instagramPath?.split("/").at(-1) === id ? instagramPath : `/p/${id}`}/embed/`
       : undefined;
 if (!videoUrl || !output) throw new Error("Expected original video ID, output directory and supported platform");
 
 const profile = await mkdtemp(join(tmpdir(), "script-lab-youtube-"));
 const chrome = spawn("google-chrome", [...(process.env.DISPLAY ? [] : ["--headless"]), "--no-first-run", "--disable-dev-shm-usage",
-  "--remote-debugging-port=0", "--window-size=1280,900", "--autoplay-policy=no-user-gesture-required",
-  `--user-data-dir=${profile}`, "about:blank"], { stdio: "ignore" });
+  "--remote-debugging-pipe", "--window-size=1280,900", "--autoplay-policy=no-user-gesture-required",
+  `--user-data-dir=${profile}`, "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
 const closed = new Promise(resolve => { chrome.once("close", resolve); chrome.once("error", resolve); });
-let socket;
+let sessionId;
 let sequence = 0;
+let buffered = "";
 const pending = new Map();
+const input = chrome.stdio[3];
+const outputPipe = chrome.stdio[4];
 
-function command(method, params = {}) {
+function failPending(error) {
+  for (const listener of pending.values()) {
+    clearTimeout(listener.timer);
+    listener.reject(error);
+  }
+  pending.clear();
+}
+
+input.on("error", failPending);
+outputPipe.on("error", failPending);
+chrome.on("error", failPending);
+chrome.on("close", () => failPending(new Error("Chrome exited during capture")));
+outputPipe.setEncoding("utf8").on("data", chunk => {
+  buffered += chunk;
+  let boundary;
+  while ((boundary = buffered.indexOf("\0")) !== -1) {
+    const result = JSON.parse(buffered.slice(0, boundary));
+    buffered = buffered.slice(boundary + 1);
+    const listener = pending.get(result.id);
+    if (!listener) continue;
+    pending.delete(result.id);
+    clearTimeout(listener.timer);
+    if (result.error) listener.reject(new Error(result.error.message));
+    else listener.resolve(result.result);
+  }
+});
+
+function command(method, params = {}, timeout = 20000) {
   return new Promise((resolve, reject) => {
     const id = ++sequence;
-    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Chrome timeout: ${method}`)); }, 10000);
+    const timer = setTimeout(() => { pending.delete(id); reject(new Error(`Chrome timeout: ${method}`)); }, timeout);
     pending.set(id, { resolve, reject, timer });
-    socket.send(JSON.stringify({ id, method, params }));
+    input.write(JSON.stringify({ id, method, params, sessionId }) + "\0");
   });
 }
 
@@ -37,46 +69,72 @@ async function evaluate(expression) {
   return reply.result.value;
 }
 
-async function capture() {
-  let port;
-  for (let retry = 0; retry < 30 && !port; retry++) {
-    const hint = await readFile(join(profile, "DevToolsActivePort"), "utf8").catch(() => "");
-    const number = Number(hint.split("\n")[0]);
-    if (Number.isInteger(number) && number > 0 && number <= 65535) port = number;
-    else await delay(200);
-  }
-  if (!port) throw new Error("Could not start the video browser");
-  const tabs = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(3000) })).json();
-  socket = new WebSocket(tabs.find(tab => tab.type === "page").webSocketDebuggerUrl);
-  await new Promise((resolve, reject) => {
-    socket.addEventListener("open", resolve, { once: true });
-    socket.addEventListener("error", reject, { once: true });
-  });
-  socket.addEventListener("message", event => {
-    const result = JSON.parse(event.data);
-    const listener = pending.get(result.id);
-    if (!listener) return;
-    pending.delete(result.id);
-    clearTimeout(listener.timer);
-    if (result.error) listener.reject(new Error(result.error.message));
-    else listener.resolve(result.result);
-  });
-  await command("Page.navigate", { url: videoUrl });
+async function clickPlayerControl(control) {
+  const target = await evaluate(`(() => {
+    const mode = ${JSON.stringify(control)};
+    const selector = mode === 'dismiss'
+      ? 'dialog button,[role="dialog"] button,[aria-modal="true"] button,[role="dialog"] [role="button"],button[aria-label],button[title]'
+      : 'button,[role="button"]';
+    const button = [...document.querySelectorAll(selector)].find(element => {
+      const label = (element.getAttribute('aria-label') || element.getAttribute('title') || element.textContent).trim();
+      const bounds = element.getBoundingClientRect();
+      const expected = mode === 'dismiss'
+        ? /^(close(?: dialog| popup| modal)?|dismiss|not now|maybe later|skip(?: for now)?|关闭|暂不|稍后|跳过)$/i
+        : /^(play(?: video)?|播放(?:视频)?)$/i;
+      const top = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      return expected.test(label) && bounds.width > 0 && bounds.height > 0 && element.contains(top);
+    });
+    if (!button) return null;
+    const bounds = button.getBoundingClientRect();
+    return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  })()`).catch(() => null);
+  if (!target) return false;
+  await command("Input.dispatchMouseEvent", { ...target, type: "mousePressed", button: "left", clickCount: 1 });
+  await command("Input.dispatchMouseEvent", { ...target, type: "mouseReleased", button: "left", clickCount: 1 });
+  return true;
+}
+
+async function waitForPlayback(url, attempts) {
+  const navigation = await command("Page.navigate", { url }, 60000);
+  if (navigation.errorText) return null;
   let duration;
-  for (let retry = 0; retry < 30 && !duration; retry++) {
-    duration = await evaluate(`(() => {
+  let previousTime;
+  let clicked = false;
+  for (let retry = 0; retry < attempts && !duration; retry++) {
+    if (platform !== "youtube" && retry % 3 === 0) {
+      if (await clickPlayerControl("dismiss")) clicked = false;
+      else if (!clicked) clicked = await clickPlayerControl("play");
+    }
+    const state = await evaluate(`(() => {
       const video = document.querySelector('video');
       if (!video) return null;
       video.muted = true;
-      if (${JSON.stringify(platform)} !== 'youtube' && video.readyState < 2) void video.play().catch(() => undefined);
+      if (${JSON.stringify(platform)} !== 'youtube' && video.paused && !video.ended) void video.play().catch(() => undefined);
       if (!video.videoWidth || video.readyState < 2 || !Number.isFinite(video.duration)
         || document.querySelector('.ad-showing')) return null;
-      video.pause();
-      return video.duration;
+      return { duration: video.duration, time: video.currentTime };
     })()`).catch(() => null);
+    if (state && previousTime !== undefined && state.time - previousTime > 0.12) duration = state.duration;
+    previousTime = state?.time;
     if (!duration) await delay(750);
   }
+  return duration;
+}
+
+async function capture() {
+  const { targetId } = await command("Target.createTarget", { url: "about:blank" }, 60000);
+  ({ sessionId } = await command("Target.attachToTarget", { targetId, flatten: true }, 30000));
+  const originalPath = platform === "instagram" ? instagramPath : platform === "tiktok" ? tiktokPath : undefined;
+  const originalPage = originalPath?.split("/").at(-1) === id
+    ? `https://www.${platform}.com${originalPath}/` : undefined;
+  const duration = originalPage
+    ? await waitForPlayback(originalPage, 28).catch(error => {
+      console.error(`Original page: ${error.message}`);
+      return null;
+    }) || await waitForPlayback(videoUrl, 35)
+    : await waitForPlayback(videoUrl, 45);
   if (!duration || duration > 600) throw new Error("Source video did not play in the EC2 browser");
+  await evaluate("document.querySelector('video')?.pause()");
   const times = [...new Set([0, .35, .75, 1.35, 2, 3, .15 * duration, .3 * duration,
     .45 * duration, .6 * duration, .75 * duration, .9 * duration, duration - .3]
     .filter(time => time >= 0 && time < duration).map(time => Math.round(time * 100) / 100))].sort((a, b) => a - b);
@@ -108,7 +166,6 @@ async function capture() {
 try {
   console.log(JSON.stringify(await capture()));
 } finally {
-  socket?.close();
   chrome.kill("SIGTERM");
   await Promise.race([closed, delay(2500)]);
   await rm(profile, { recursive: true, force: true, maxRetries: 2 });
