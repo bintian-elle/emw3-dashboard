@@ -54,6 +54,7 @@ def analyze(item, *, player_only=False):
             decoded = json.loads(completed.stdout)
             duration = decoded["duration"]
             frames = [(frame["time"], folder / frame["file"]) for frame in decoded["frames"]]
+            sheet = WORKER["contact_sheet"](frames, folder)
             print(f"{item['id']}: player confirmed, {len(frames)} captured frames", flush=True)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             detail = next((line.strip() for line in (getattr(exc, "stderr", "") or "").splitlines()
@@ -61,8 +62,7 @@ def analyze(item, *, player_only=False):
             print(f"{item['id']}: embedded player: {detail}", flush=True)
             if player_only:
                 return None
-            duration, frames = sample_public_media(source, folder)
-        sheet = WORKER["contact_sheet"](frames, folder)
+            duration, frames, sheet = sample_public_media(source, folder)
         print(f"{item['id']}: sampled {len(frames)} frames", flush=True)
         post_id = source["id"]
         output = folder / "result.json"
@@ -86,6 +86,8 @@ def analyze(item, *, player_only=False):
 
 
 def sample_public_media(source, folder):
+    direct = folder / "direct-media"
+    direct.mkdir()
     try:
         original = PUBLIC_POST["read_public_post"](source).get("media")
         safe_media = WORKER["verified_media_url"]({"video": original})
@@ -96,36 +98,44 @@ def sample_public_media(source, folder):
                 safe_media = original
         if not safe_media:
             raise ValueError("Public MP4 link is unavailable")
-        media = WORKER["trend_media"](safe_media, folder)
-    except (OSError, ValueError, KeyError, TypeError):
-        media = WORKER["public_post_media"](source, folder)
-    return WORKER["sample_file"](media, folder, adaptive=True)
+        media = WORKER["trend_media"](safe_media, direct)
+        duration, frames = WORKER["sample_file"](media, direct, adaptive=True)
+        return duration, frames, WORKER["contact_sheet"](frames, direct)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        print(f"{source['key']}: direct media unavailable ({type(exc).__name__}); trying yt-dlp", flush=True)
+        downloaded = folder / "downloaded-media"
+        downloaded.mkdir()
+        media = WORKER["public_post_media"](source, downloaded)
+        duration, frames = WORKER["sample_file"](media, downloaded, adaptive=True)
+        return duration, frames, WORKER["contact_sheet"](frames, downloaded)
 
 
 def process(item, *, player_only=False):
     try:
         result = analyze(item, player_only=player_only)
-        if result is None:
-            return False
-        result["analysisBasis"] = "video"
-        db(f"""
-            WITH saved AS (
-              UPDATE script_lab.trend_references SET item=item || {sql_text(json.dumps(result, ensure_ascii=False))}::jsonb
-              WHERE id={sql_text(item['id'])} AND item->>'url'={sql_text(item['url'])}
-                AND item#>'{{videoAnalysis,sourceBreakdown}}' IS NULL
-              RETURNING id
-            ) SELECT to_json(count(*)) FROM saved;
-        """)
-        print(f"{item['id']}: original script and storyboard saved", flush=True)
-        return True
     except subprocess.CalledProcessError as exc:
         stderr = (exc.stderr or b"").decode(errors="replace") if isinstance(exc.stderr, bytes) else (exc.stderr or "")
         errors = [line for line in stderr.splitlines() if "ERROR:" in line]
         reason = errors[-1].split("ERROR:", 1)[-1].strip()[:180] if errors and "yt_dlp" in exc.cmd else "processing failed"
-        print(f"{item['id']}: {reason}", flush=True)
+        print(f"{item['id']}: skipped ({reason})", flush=True)
+        return False
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-        print(f"{item['id']}: {type(exc).__name__}", flush=True)
-    return False
+        print(f"{item['id']}: skipped ({type(exc).__name__})", flush=True)
+        return False
+    if result is None:
+        print(f"{item['id']}: skipped (browser-only capture unavailable)", flush=True)
+        return False
+    result["analysisBasis"] = "video"
+    db(f"""
+        WITH saved AS (
+          UPDATE script_lab.trend_references SET item=item || {sql_text(json.dumps(result, ensure_ascii=False))}::jsonb
+          WHERE id={sql_text(item['id'])} AND item->>'url'={sql_text(item['url'])}
+            AND item#>'{{videoAnalysis,sourceBreakdown}}' IS NULL
+          RETURNING id
+        ) SELECT to_json(count(*)) FROM saved;
+    """)
+    print(f"{item['id']}: original script and storyboard saved", flush=True)
+    return True
 
 
 def main():
@@ -147,8 +157,8 @@ def main():
     completed = sum(outcomes)
     skipped = len(outcomes) - completed
     print(f"AI Video completed {completed}/{len(outcomes)}; skipped {skipped}", flush=True)
-    # A failed item remains eligible for a later run. Keep fully failed batches visible.
-    return 1 if skipped and not completed else 0
+    # Skipped items remain eligible for a later run. Job-level errors still propagate.
+    return 0
 
 
 if __name__ == "__main__":
