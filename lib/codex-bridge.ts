@@ -7,6 +7,9 @@ import type { SiteUser } from "@/lib/site-auth";
 import { askConversation, persistentConversationsEnabled } from "@/lib/ai-conversation";
 import { bilingualInsightJobId } from "@/lib/ai-insight-job";
 import { readEdmInsightPrompt } from "@/lib/ai-insight-prompt";
+import { codexBridgeConfiguration, CodexBridgeError } from "./codex-bridge-config";
+
+export { codexBridgeConfiguration, CodexBridgeError } from "./codex-bridge-config";
 
 type BridgeMode="bilingual_insights"|"insights"|"question"|"suggested_questions";
 type BridgeStatus="queued"|"running"|"completed"|"failed"|"cancelled";
@@ -17,9 +20,6 @@ type InsightResult={headline:string;executive_summary:string;performance_status:
 type QuestionResult={answer_markdown:string};
 export type BridgeAttachment={kind:"image"|"text";name:string;mime_type:string;data?:string;text?:string};
 
-export class CodexBridgeError extends Error{
- constructor(message:string,public code="bridge_error"){super(message);this.name="CodexBridgeError"}
-}
 export class AiJobPending extends Error{
  constructor(public status:string){super('AI analysis is queued or running.');}
 }
@@ -30,16 +30,8 @@ const wait=(milliseconds:number,signal?:AbortSignal)=>new Promise<void>((resolve
  if(signal){if(signal.aborted)return onAbort();signal.addEventListener("abort",onAbort,{once:true})}
 });
 
-function configuration(){
- const baseUrl=process.env.CODEX_BRIDGE_URL?.trim().replace(/\/$/,"");
- const apiKey=process.env.CODEX_BRIDGE_API_KEY?.trim();
- if(!baseUrl||!apiKey)throw new CodexBridgeError("Codex Bridge is not configured on the server.","bridge_not_configured");
- return{baseUrl,apiKey};
-}
-
-
 async function runJob<T>(body:Record<string,unknown>,signal?:AbortSignal,onProgress?:(progress:BridgeProgress)=>void):Promise<{jobId:string;result:T}>{
- configuration();
+ codexBridgeConfiguration();
  let job=await enqueueAiJob(String(body.request_id),body);
  while(job.status==='queued'||job.status==='running'){
   onProgress?.({stage:job.status,status:job.status,jobId:job.id});
@@ -60,7 +52,7 @@ function common(input:DashboardRequest,analysisPayload:Record<string,unknown>){r
 }}
 
 export async function generateEdmCodexInsights(input:DashboardRequest,analysisPayload:Record<string,unknown>,signal?:AbortSignal){
- configuration();
+ codexBridgeConfiguration();
  const id=bilingualInsightJobId(input);
  const job=await enqueueAiJob(id,{mode:'bilingual_insights',...common({...input,language:'en'},analysisPayload),dashboard_id:'bluevua-edm',insight_prompt:await readEdmInsightPrompt(),...(persistentConversationsEnabled()?{conversation:{project:'bluevua',kind:'insights'}}:{})});
  if(job.status==='failed')throw new CodexBridgeError('The insight generation failed. Please contact the administrator.','job_failed');
@@ -87,7 +79,7 @@ export async function askCodex(input:DashboardRequest,analysisPayload:Record<str
 
 export async function conversationHistory(user:SiteUser){
  if(!persistentConversationsEnabled())return{title:null,turns:[]};
- const{baseUrl,apiKey}=configuration();
+ const{baseUrl,apiKey}=codexBridgeConfiguration();
  const response=await fetch(`${baseUrl}/v1/codex/conversations/history`,{method:"POST",headers:{authorization:`Bearer ${apiKey}`,"content-type":"application/json"},body:JSON.stringify(askConversation(user)),cache:"no-store",signal:AbortSignal.timeout(15000)});
  if(!response.ok)throw new CodexBridgeError("Conversation history is unavailable.","history_unavailable");
  return response.json();

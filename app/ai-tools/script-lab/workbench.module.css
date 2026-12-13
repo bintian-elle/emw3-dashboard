@@ -75,6 +75,7 @@
 }
 .metadata { flex-wrap: wrap; }
 .panel { padding: 1rem; }
+.routeLoading { min-block-size: 7rem; color: var(--color-text-secondary); font-size: .875rem; }
 .panel h2 { font-size: 1.2rem; letter-spacing: -.02em; font-weight: 650; }
 .panel h3 { margin: 1.2rem 0 .65rem; font-weight: 650; }
 .panel > :is(.metadata, .primary, .secondary, .notice, .details) { margin-top: .75rem; }
@@ -234,7 +235,7 @@
 .scriptBatchList > :is(a, button):hover, .scriptNames > :is(li, button):hover { color: var(--color-text-primary); }
 .scriptBatchList > button, .scriptNames > button { background: transparent; cursor: pointer; text-align: start; }
 .scriptBatchList > a[aria-current], .scriptNames > li:has(a[aria-current]),
-:is(.scriptBatchList, .scriptNames) > button[aria-pressed="true"] {
+:is(.scriptBatchList, .scriptNames) > button:is([aria-pressed="true"], [role="tab"][aria-selected="true"]) {
   background: var(--color-background-primary-default);
   border-color: var(--color-border-button-default);
   border-bottom-color: var(--color-background-primary-default);
@@ -344,7 +345,36 @@
 .complianceMore[open] summary svg { transform: rotate(180deg); }
 
 .videoExampleOverview { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1rem 1.5rem; }
-.videoExamplePlayer iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: .5rem; background: var(--color-background-secondary-default); }
+.videoExamplePlayer iframe, .videoExamplePlayer video, .videoExampleNoPreview {
+  display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: .5rem; background: var(--color-background-secondary-default);
+}
+.videoExamplePlayer video { object-fit: contain; }
+.videoExamplePlayer iframe[data-platform="tiktok"], .videoExamplePlayer iframe[data-platform="instagram"] { aspect-ratio: 9 / 16; max-height: 32rem; }
+.videoExampleNoPreview { display: grid; place-items: center; color: var(--color-text-secondary); }
 .videoExamplePlayer a { display: inline-block; margin-top: .4rem; text-decoration: underline; }
+.videoExampleForm { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-block-end: .85rem; }
+.videoExampleForm > label { flex: 1 1 14rem; min-width: 0; }
+.videoExampleForm input {
+  width: 100%;
+  min-height: 2.5rem;
+  padding: .5rem .65rem;
+  border: 1px solid var(--color-border-button-default);
+  border-radius: .5rem;
+  color: var(--color-text-primary);
+  background: var(--color-background-primary-default);
+}
+.exampleFormError { flex-basis: 100%; color: var(--color-status-rose-text); }
+.videoExampleForm > p[role="status"] { flex-basis: 100%; }
+.videoExampleStatus { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: .5rem; }
+.videoExampleVideoActions { margin-block-start: .45rem; }
+.videoExampleManualLink { display: grid; gap: .25rem; margin-block-start: .5rem; color: var(--color-text-secondary); }
+.videoExampleManualLink input {
+  width: 100%;
+  padding: .35rem .5rem;
+  border: 1px solid var(--color-border-button-default);
+  border-radius: .4rem;
+  color: var(--color-text-primary);
+  background: var(--color-background-secondary-default);
+}
 .videoExampleScript { white-space: pre-line; }
 @media (max-width: 680px) { .videoExampleOverview { grid-template-columns: minmax(0, 1fr); } }

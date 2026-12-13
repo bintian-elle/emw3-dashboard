@@ -59,6 +59,11 @@
   gap: .85rem clamp(1.15rem, 2vw, 1.8rem);
   min-width: 0;
 }
+.referenceCascade {
+  grid-template-columns: minmax(10rem, .85fr) minmax(10rem, 1fr) minmax(12.5rem, 2.2fr);
+}
+.referenceCascade > .panel { padding: .65rem; }
+.referenceCascade > .layers, .referenceCascade > .dimensions { position: static; }
 .layers, .dimensions, .previewAside { position: sticky; top: 4.75rem; min-width: 0; }
 .previewAside { overflow-wrap: anywhere; }
 .choices { display: grid; gap: .3rem; }
@@ -94,6 +99,12 @@
   outline-offset: 2px;
 }
 .mobilePath, .drawerBar { display: none; }
+.mobilePath { color: var(--color-text-secondary); font-size: .85rem; }
+.mobilePath ol, .mobilePath li { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.mobilePath ol { flex-wrap: wrap; }
+.mobilePath li > svg { flex: none; }
+.mobilePath button { min-height: 2.75rem; cursor: pointer; text-decoration: underline; text-underline-offset: .15em; }
+.mobilePath [aria-current] { color: var(--color-text-primary); font-weight: 650; overflow-wrap: anywhere; }
 .drawer {
   position: fixed;
   z-index: 111;
@@ -118,18 +129,14 @@
     grid-template-columns: minmax(0, 1fr);
     padding-bottom: calc(4rem + env(safe-area-inset-bottom));
   }
+  .referenceCascade { padding-bottom: 0; }
   .layers, .dimensions { position: static; }
   .connections { display: none; }
   .previewAside,
   .cascade:not([data-mobile-step="layers"]) .layers,
   .cascade:not([data-mobile-step="dimensions"]) .dimensions,
   .cascade:not([data-mobile-step="variables"]) .picker { display: none; }
-  .mobilePath { display: block; color: var(--color-text-secondary); font-size: .85rem; }
-  .mobilePath ol, .mobilePath li { display: flex; align-items: center; gap: .35rem; min-width: 0; }
-  .mobilePath ol { flex-wrap: wrap; }
-  .mobilePath li > svg { flex: none; }
-  .mobilePath button { min-height: 2.75rem; cursor: pointer; text-decoration: underline; text-underline-offset: .15em; }
-  .mobilePath [aria-current] { color: var(--color-text-primary); font-weight: 650; overflow-wrap: anywhere; }
+  .mobilePath { display: block; }
   .drawerBar {
     position: fixed;
     z-index: 10;
@@ -140,6 +147,15 @@
     background: var(--night-popover, #fff);
   }
   .drawerBar button { justify-content: space-between; width: 100%; font-size: .87rem; font-weight: 650; }
+}
+
+@container script-lab-reference-variables (width < 36.25rem) {
+  .referenceCascade { grid-template-columns: minmax(0, 1fr); }
+  .referenceCascade .connections,
+  .referenceCascade:not([data-mobile-step="layers"]) .layers,
+  .referenceCascade:not([data-mobile-step="dimensions"]) .dimensions,
+  .referenceCascade:not([data-mobile-step="variables"]) .picker { display: none; }
+  .referenceCascade .mobilePath { display: block; }
 }
 
 .connections {

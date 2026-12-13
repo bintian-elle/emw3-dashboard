@@ -16,11 +16,11 @@ export async function getRules(request: NextRequest, scope: RuleActor["scope"]) 
     const validator = request.headers.get("if-none-match");
     const cacheHeaders = { "Cache-Control": "private, no-cache" };
     if (validator && /^"script-lab-\d+"$/.test(validator)) {
-      const etag = `"script-lab-${await getScriptLabLibraryVersion()}"`;
+      const etag = `"script-lab-${await getScriptLabLibraryVersion(scope === "internal" ? "internal" : "public")}"`;
       if (validator === etag) return new NextResponse(null, { status: 304, headers: { ...cacheHeaders, ETag: etag } });
     }
 
-    const library = await listScriptLabLibrary();
+    const library = await listScriptLabLibrary(scope === "internal" ? "internal" : "public");
     const etag = `"script-lab-${library.version}"`;
     return NextResponse.json(library, { headers: { ...cacheHeaders, ETag: etag } });
   } catch {
@@ -29,6 +29,7 @@ export async function getRules(request: NextRequest, scope: RuleActor["scope"]) 
 }
 
 export async function mutateRules(request: NextRequest, scope: RuleActor["scope"]) {
+  const visibility = scope === "internal" ? "internal" : "public";
   const host = request.headers.get("host") ?? "";
   const protocol = isLocalScriptLabHost(host) ? "http" : "https";
   if (request.headers.get("origin") !== `${protocol}://${host}`) return reply({ error: "forbidden" }, 403);
@@ -60,18 +61,18 @@ export async function mutateRules(request: NextRequest, scope: RuleActor["scope"
     if (inserting && body.kind === "import") {
       const input = parseVariablePool(body.pool);
       if ("invalid" in input) return reply({ error: "invalid", row: input.invalid }, 400);
-      return reply(await importScriptLabVariablePool(input, actor));
+      return reply(await importScriptLabVariablePool(input, actor, visibility));
     }
     if (inserting && body.kind === "dimension") {
       const input = parseDimensionInput(body);
       if (!input) return reply({ error: "invalid" }, 400);
-      const dimension = await addScriptLabDimension(input, actor);
+      const dimension = await addScriptLabDimension(input, actor, visibility);
       return dimension ? reply({ dimension }, 201) : reply({ error: "conflict" }, 409);
     }
     const input = removing ? undefined : parseRuleInput(body);
     if (input === null) return reply({ error: "invalid" }, 400);
     const action = inserting ? "create" : removing ? "delete" : "update";
-    const rule = await changeScriptLabRule(action, actor, inserting ? "" : id, inserting ? 0 : revision, input);
+    const rule = await changeScriptLabRule(action, actor, inserting ? "" : id, inserting ? 0 : revision, visibility, input);
     if (!rule) return reply({ error: "conflict" }, 409);
     return removing ? reply({ id }) : reply({ rule }, inserting ? 201 : 200);
   } catch (error) {

@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Script Lab Google Trends across all markets each morning
+
+[Timer]
+OnCalendar=*-*-* 07:30:00 Europe/London
+Persistent=true
+Unit=emw3-script-lab-google-trends.service
+
+[Install]
+WantedBy=timers.target

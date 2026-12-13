@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh Biceek Script Lab Instagram trends daily
+
+[Timer]
+OnCalendar=*-*-* 07:45:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

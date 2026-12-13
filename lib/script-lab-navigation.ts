@@ -4,13 +4,16 @@ const sectionSlugs = {
   results: "results",
   rules: "rule-library",
   examples: "excellent-examples",
+  persona: "persona-generator",
   trends: "trends",
 } as const;
 
 export type ScriptLabSection = keyof typeof sectionSlugs;
 
 export function scriptLabSectionFromSlug(slug: string) {
-  return (Object.keys(sectionSlugs) as ScriptLabSection[]).find(section => sectionSlugs[section] === slug);
+  return (Object.keys(sectionSlugs) as ScriptLabSection[]).find(
+    section => sectionSlugs[section] === slug,
+  );
 }
 
 export function scriptLabSectionPath(section: ScriptLabSection, customer: boolean) {

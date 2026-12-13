@@ -34,5 +34,5 @@ for item in snapshot["items"]:
 (directory / "verified-links.jsonl").write_text("".join(json.dumps(row) + "\n" for row in links))
 (directory / "verified-ranking.json").write_text(json.dumps(snapshot))
 print(f"Verified {len(links)}/{len(snapshot['items'])} anonymous TikTok direct links.")
-if not links:
+if not links and snapshot.get("access") != "guest":
     sys.exit("No video links could be verified; previous data retained.")

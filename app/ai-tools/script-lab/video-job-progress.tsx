@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Square } from "lucide-react";
 import type { LocalizedText } from "@/lib/script-lab-project";
 import type { VideoJob } from "@/lib/script-lab-video-jobs";
@@ -13,6 +13,7 @@ const stages: Record<string, LocalizedText> = {
   validating: ["Validating rules", "核对组合与规则"],
   researching: ["Fetching references", "读取参考资料"],
   generating: ["Generating", "AI 正在生成"],
+  grok_pending: ["Generating", "生成中"],
   storyboarding: ["Generating storyboard", "正在生成分镜"],
   checking_storyboard: ["Checking storyboard compliance", "分镜合规自检中"],
   checking: ["Checking compliance", "合规自检中"],
@@ -38,6 +39,27 @@ const reasons: Record<string, LocalizedText> = {
 
 export function videoTime(value: string, t: (label: LocalizedText) => string) {
   return new Intl.DateTimeFormat(t(["en-US", "zh-CN"]), { dateStyle: "short", timeStyle: "medium", timeZone: "America/Chicago" }).format(new Date(value));
+}
+
+export function GenerationElapsed({ started, finished, t, prefix = " · " }: {
+  started: string; finished?: string | null; t: (label: LocalizedText) => string;
+  prefix?: string;
+}) {
+  const [now, setNow] = useState<number>();
+  useEffect(() => {
+    if (finished) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const interval = window.setInterval(tick, 1000);
+    return () => window.clearInterval(interval);
+  }, [finished]);
+
+  const end = finished ? Date.parse(finished) : now;
+  if (end === undefined) return null;
+  const elapsed = Math.max(0, Math.floor((end - Date.parse(started)) / 1000));
+  if (!Number.isFinite(elapsed)) return null;
+  const duration = [Math.floor(elapsed / 60), elapsed % 60].map(value => String(value).padStart(2, "0")).join(":");
+  return <span role="timer" aria-live="off">{prefix}{t([`Elapsed ${duration}`, `已用时 ${duration}`])}</span>;
 }
 
 export function VideoJobProgress({ job: currentJob, stopEndpoint, t }: {
@@ -80,10 +102,12 @@ export function VideoJobProgress({ job: currentJob, stopEndpoint, t }: {
     <div className={styles.jobProgressHeader}>
       <Badge variant={job.status === "failed" ? "danger" : job.status === "completed" ? "success" : "secondary"}>
         {t(status)}{job.status === "queued" && job.queue_position > 0 && ` · #${job.queue_position}`}
+        {job.started_at && (job.status === "running" || job.finished_at) &&
+          <GenerationElapsed started={job.started_at} finished={job.finished_at} t={t} />}
       </Badge>
       <span>{job.status === "completed" ? job.generated_count : job.processed}/{job.total}</span>
     </div>
-    {job.status === "running" && <progress value={job.processed} max={job.total} aria-label={t(["Generation progress", "生成进度"])} />}
+    {job.status === "running" && <progress value={job.stage === "grok_pending" ? undefined : job.processed} max={job.total} aria-label={t(["Generation progress", "生成进度"])} />}
     {canStop && <div className={styles.actions}>
       <button type="button" className={rulesStyles.danger} disabled={stopping} onClick={() => void stop()}>
         <Square size={14} aria-hidden="true" />

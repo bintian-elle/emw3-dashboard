@@ -7,7 +7,7 @@ import re
 import subprocess
 import tempfile
 
-PSQL = ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-d", "emw3_script_lab"]
+PSQL = ["psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", "emw3_script_lab"]
 PROMPT = """你是 EC2 AI Video。只分析输入 JSON，不调用工具。逐条判断 Google Trends 的热词能否给 Biceek Findhoo 200 带来可拍的视频剧本创意。已知场景是骑行通勤、停放自行车或出行准备，Findhoo 200 是装在车上的装置。只能借鉴趋势提供的真实语境或表现形式，不虚构事件，也不把热搜当产品需求证据，不作 GPS、防盗保证等宣传。普通热点若无直接或自然联系，标 null，不牵强附会。
 只输出完整 JSON 数组，顺序与输入一致。每项二选一：
 { "index": 序号, "analysis": null }
@@ -25,8 +25,8 @@ def analyze(rows):
     prompt = PROMPT + "\n" + json.dumps(compact, ensure_ascii=False)
     with tempfile.TemporaryDirectory(prefix="script-lab-google-analysis-") as scratch:
         out = Path(scratch) / "analysis.json"
-        subprocess.run(["codex", "exec", "--ephemeral", "--sandbox", "read-only",
-                        "-c", 'model_reasoning_effort="low"', "-o", str(out), "-"],
+        subprocess.run(["codex", "exec", "--ephemeral", "--sandbox", "read-only", "--skip-git-repo-check",
+                        "-c", 'web_search="disabled"', "-c", 'model_reasoning_effort="low"', "-o", str(out), "-"],
                        input=prompt, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        check=True, timeout=185)
         content = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", out.read_text())
@@ -72,7 +72,15 @@ if __name__ == "__main__":
     rows = [json.loads(line) for line in data.splitlines()]
     print(f"Pending Google Trends rows: {len(rows)}", flush=True)
     batch_size = 40
+    failed = 0
     for start in range(0, len(rows), batch_size):
-        updates = analyze(rows[start:start + batch_size])
-        saved = publish(updates)
-        print(f"Saved {len(saved)} reviews, {sum(update['analysis'] is not None for update in updates)} creative matches", flush=True)
+        batch = rows[start:start + batch_size]
+        try:
+            updates = analyze(batch)
+            saved = publish(updates)
+            print(f"Saved {len(saved)} reviews, {sum(update['analysis'] is not None for update in updates)} creative matches", flush=True)
+        except (OSError, ValueError, TypeError, KeyError, subprocess.SubprocessError) as error:
+            failed += len(batch)
+            print(f"Analysis unfinished for {len(batch)} topics: {type(error).__name__}", flush=True)
+    if failed:
+        raise SystemExit(1)

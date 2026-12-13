@@ -1,0 +1,10 @@
+[Unit]
+Description=Collect the next requested Biceek Instagram hashtag
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=ubuntu
+ExecStart=/usr/bin/python3 /home/ubuntu/.local/share/script-lab/trends-worker/collect-trends.py --requested-instagram
+TimeoutStartSec=2min
+UMask=0077

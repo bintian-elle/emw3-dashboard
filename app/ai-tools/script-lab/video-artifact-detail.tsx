@@ -4,31 +4,28 @@ import styles from "./workbench.module.css";
 
 type Translate = (text: LocalizedText) => string;
 
-export function ScriptCopy({ copy, t, language = "de" }: { copy: SampleScript["copy"]["body"]; t: Translate; language?: string }) {
-  const zh = t(["en", "zh"]) === "zh";
-  return <>
-    <p lang={zh ? "zh" : language}>{copy[zh ? 1 : 0]}</p>
-    {zh && <p className={styles.sceneTranslation} lang={language}>{copy[0]}</p>}
-  </>;
+export function ScriptCopy({ copy, language }: { copy: SampleScript["copy"]["body"]; language?: string }) {
+  return <p lang={language}>{copy[0]}</p>;
 }
 
-export function SceneTable({ storyboard, t }: { storyboard: SampleStoryboard; t: Translate }) {
+export function SceneTable({ storyboard, t, originalOnly = false }: { storyboard: SampleStoryboard; t: Translate; originalOnly?: boolean }) {
+  const original = originalOnly || storyboard.scenes.every(scene => !scene.translation && !scene.subtitleTranslation);
   return <div className={styles.tableWrap} tabIndex={0} role="region" aria-label={t(["Storyboard table", "分镜表"])}>
     <table className={`${styles.table} ${styles.fullStoryboardTable}`}>
       <thead><tr>
         <th scope="col">{t(["Time", "时间"])}</th>
         <th scope="col">{t(["Visual", "画面"])}</th>
-        <th scope="col">{t(["Dialogue (original / Chinese)", "台词（原文 / 中文）"])}</th>
-        <th scope="col">{t(["Subtitles (original / Chinese)", "字幕（原文 / 中文）"])}</th>
+        <th scope="col">{t(original ? ["Dialogue", "台词"] : ["Dialogue (original / Chinese)", "台词（原文 / 中文）"])}</th>
+        <th scope="col">{t(original ? ["Subtitles", "字幕"] : ["Subtitles (original / Chinese)", "字幕（原文 / 中文）"])}</th>
         <th scope="col">{t(["Visual prompt", "AI 画面提示词"])}</th>
         <th scope="col">{t(["Shot purpose", "这一镜解决什么"])}</th>
       </tr></thead>
       <tbody>{storyboard.scenes.map(scene => <tr key={scene.time}>
-        <td>{scene.time}</td><td>{t(scene.visual)}</td>
-        <td><span lang={storyboard.language ?? "de"}>{scene.voiceover}</span><span className={styles.sceneTranslation} lang="zh">{scene.translation}</span></td>
-        <td><span lang={storyboard.language ?? "de"}>{scene.subtitle ?? scene.voiceover}</span><span className={styles.sceneTranslation} lang="zh">{scene.subtitleTranslation ?? scene.translation}</span></td>
-        <td lang="en">{sampleVisualPrompt(scene)}</td>
-        <td>{t(scene.purpose)}</td>
+        <td>{scene.time}</td><td>{original ? scene.visual[0] : t(scene.visual)}</td>
+        <td><span lang={storyboard.language}>{scene.voiceover}</span>{!original && <span className={styles.sceneTranslation} lang="zh">{scene.translation}</span>}</td>
+        <td><span lang={storyboard.language}>{scene.subtitle ?? scene.voiceover}</span>{!original && <span className={styles.sceneTranslation} lang="zh">{scene.subtitleTranslation ?? scene.translation}</span>}</td>
+        <td>{sampleVisualPrompt(scene)}</td>
+        <td>{original ? scene.purpose[0] : t(scene.purpose)}</td>
       </tr>)}</tbody>
     </table>
   </div>;

@@ -1,4 +1,6 @@
-import { listExamples, saveExamples } from "./script-lab-examples";
+import { manualExampleBatch } from "./script-lab-manual-example";
+import { recommendExamples, confirmRecommendedExamples } from "./script-lab-example-recommendations";
+import { listExamples, resolveVideoExampleLink, saveExamples, submitVideoExample } from "./script-lab-examples";
 import { googleVideoExampleBatch } from "./script-lab-video-example";
 import { createHash, randomUUID } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
@@ -13,6 +15,9 @@ import { videoIdPattern, type VideoBatch } from "./script-lab-video-jobs";
 import { prepareScriptLabVideoRequest } from "./script-lab-video-request";
 import { sampleScriptBatch } from "./script-lab-sample-batch";
 import { currentScriptRevision, currentScriptRevisions, loadScriptReviews, reviewBatchId, sameScriptRevision, saveScriptReview } from "./script-lab-review-store";
+import { isGrokDispatchError, submitGrokScriptJob } from "./script-lab-grok-store";
+import { parseScriptLabProvider } from "./script-lab-provider";
+import { loadScriptPersona } from "./script-lab-persona-store";
 
 type Visibility = "public" | "internal";
 const headers = { "Cache-Control": "private, no-store" };
@@ -74,6 +79,39 @@ export async function postReview(request: NextRequest, visibility: Visibility) {
   try {
     const actor = await actorFor(request, visibility);
     if (!actor) return reply({ error: "forbidden" }, 403);
+    if (body.action === "recommend_examples") {
+      const message = typeof body.message === "string" ? body.message.trim() : "";
+      if (!message || message.length > 16000) return reply({ error: "invalid_request" }, 400);
+      const { draft, recommendations } = await recommendExamples(message, request.signal, visibility);
+      if (!draft) return reply({ recommendations });
+      request.signal.throwIfAborted();
+      const revision = createHash("sha256").update(JSON.stringify(draft)).digest("hex");
+      const scriptId = createHash("sha256").update(message).digest("hex");
+      const title = [draft.title, draft.title];
+      const saved = await saveExamples(`example:${manualExampleBatch}`, [{
+        script_id: scriptId, script_revision: revision, note: JSON.stringify({ title, manual: draft }),
+      }], true, actor, visibility);
+      return saved.length ? reply({ example: { batch_id: manualExampleBatch, script_id: scriptId, title, manual: draft } }, 201)
+        : reply({ error: "unavailable" }, 503);
+    }
+    if (body.action === "confirm_recommended_examples") {
+      const entries = body.entries;
+      if (!Array.isArray(entries) || !entries.length || entries.length > 6 ||
+        !entries.every(entry => entry && typeof entry.batch_id === "string" && videoIdPattern.test(entry.batch_id) &&
+          typeof entry.script_id === "string" && entry.script_id.length <= 200 && !entry.script_id.includes("\0")) ||
+        new Set(entries.map(entry => `${entry.batch_id}:${entry.script_id}`)).size !== entries.length) {
+        return reply({ error: "invalid_request" }, 400);
+      }
+      const saved = await confirmRecommendedExamples(entries, actor, visibility);
+      return saved.length === entries.length ? reply({ saved: true }) : reply({ error: "version_changed" }, 409);
+    }
+    if (body.action === "submit_video_example") {
+      const source = typeof body.url === "string" && body.url.length <= 2048
+        ? await resolveVideoExampleLink(body.url).catch(() => null) : null;
+      if (!source) return reply({ error: "invalid_video_url" }, 400);
+      const example = await submitVideoExample(source, actor.email, visibility);
+      return example ? reply({ example }, 202) : reply({ error: "unavailable" }, 503);
+    }
     if (body.action === "receive_compliance") {
       if (visibility !== "internal" || !isLocalScriptLabHost(host)) return reply({ error: "forbidden" }, 403);
       const report = parsePreviewCompliance(body.report);
@@ -82,10 +120,10 @@ export async function postReview(request: NextRequest, visibility: Visibility) {
     }
     if (body.action === "save_example" || body.action === "remove_example") {
       const batchId = body.batch_id;
-      if (batchId === googleVideoExampleBatch && body.action === "remove_example") {
+      if ((batchId === googleVideoExampleBatch || batchId === manualExampleBatch) && body.action === "remove_example") {
         const ids = Array.isArray(body.script_ids) ? body.script_ids : [body.script_id];
         const examples = (await listExamples(visibility)).filter(example =>
-          example.batch_id === googleVideoExampleBatch && ids.includes(example.script_id));
+          example.batch_id === batchId && ids.includes(example.script_id));
         if (!examples.length || examples.length !== ids.length) return reply({ error: "invalid_request" }, 400);
         const entries = examples.map(example => ({
           script_id: example.script_id,
@@ -157,7 +195,8 @@ export async function postReview(request: NextRequest, visibility: Visibility) {
       return reply({ scripts: items, preview, compliance_self_check_stage: complianceSelfCheckStage });
     }
     return reply({ error: "invalid_request" }, 400);
-  } catch {
+  } catch (error) {
+    if (isGrokDispatchError(error)) return reply({ error: error.message }, 503);
     return reply({ error: "unavailable" }, 503);
   }
 }
@@ -175,19 +214,34 @@ async function handleGeneratedReview(
     const note = typeof body.note === "string" ? body.note.trim() : "";
     if (!decision || note.length > 2000 || note.includes("\0")) return reply({ error: "invalid_request" }, 400);
     let job;
+    let grok;
     if (regenerating) {
+      const provider = parseScriptLabProvider(body.provider);
+      if (!provider) return reply({ error: "invalid_request" }, 400);
       if (!author) return reply({ error: "forbidden" }, 403);
       const packet = await prepareScriptLabVideoRequest({
         sourceScript: script, sourceBatchId: batch.batch_id, sourceRevision: script.revision, reviewNote: note,
       }, visibility);
       if (!packet.payload) return reply(packet, 409);
-      job = await enqueueVideoJob(packet.payload, author, visibility);
-      if (!job) return reply({ error: "unavailable" }, 503);
+      const source = await loadVideoSourcePayload(batch.batch_id, visibility);
+      const priorPersona = source?.persona;
+      const currentPersona = priorPersona && typeof priorPersona === "object" && "id" in priorPersona && typeof priorPersona.id === "string"
+        ? await loadScriptPersona(priorPersona.id) : undefined;
+      const payload = { ...packet.payload, ...(currentPersona || priorPersona ? { persona: currentPersona ?? priorPersona } : {}) };
+      if (provider === "grok") {
+        grok = await submitGrokScriptJob({ ...payload, provider,
+          items: payload.items.map(item => ({ ...item, candidate_combination: script.combination })),
+        }, author, payload.run_id, visibility);
+      }
+      else {
+        job = await enqueueVideoJob(payload, author, visibility);
+        if (!job) return reply({ error: "unavailable" }, 503);
+      }
     }
     const review = await saveScriptReview({
       script_id: script.id, script_revision: script.revision, decision, note,
     }, actor, visibility, batch.batch_id);
-    return review ? reply({ review, job }, 201) : reply({ error: "unavailable" }, 503);
+    return review ? reply({ review, job, ...grok }, grok ? 200 : 201) : reply({ error: "unavailable" }, 503);
   }
   if (body.action !== "prepare_storyboards" || !Array.isArray(body.scripts) || !body.scripts.length || !author) {
     return reply({ error: "invalid_request" }, 400);
@@ -208,9 +262,9 @@ async function handleGeneratedReview(
   const payload = await loadVideoSourcePayload(batch.batch_id, visibility);
   if (!payload) return reply({ error: "unavailable" }, 503);
   const runId = randomUUID();
-  const job = await enqueueVideoJob({
+  const packet = {
     ...payload,
-    run_id: runId, batch_id: randomUUID(), mode: "storyboard", output_count: scripts.length,
+    run_id: runId, batch_id: randomUUID(), mode: "storyboard" as const, provider: "chatgpt", output_count: scripts.length,
     source_batch_id: batch.batch_id,
     trigger: { action: "generate_storyboard", id: runId },
     items: scripts.map((script, index) => ({
@@ -219,6 +273,7 @@ async function handleGeneratedReview(
       source_script_revision: script.revision, approval_id: reviews.find(review => review.script_id === script.id)?.approval_id,
       script,
     })),
-  } as Parameters<typeof enqueueVideoJob>[0], author, visibility);
+  };
+  const job = await enqueueVideoJob(packet, author, visibility);
   return job ? reply({ job }, 202) : reply({ error: "unavailable" }, 503);
 }

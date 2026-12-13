@@ -1,7 +1,7 @@
 import "server-only";
 
 import { queryScriptLab } from "./script-lab-store";
-import { type TrendFeed, type TrendItem } from "./script-lab-trends";
+import { isPublishableTrend, type TrendFeed, type TrendItem } from "./script-lab-trends";
 
 const hour = 3_600_000;
 const instagramMinimum = 6;
@@ -16,7 +16,12 @@ function searchVolume(item: TrendItem): number {
 
 export async function loadTrendFeed(): Promise<TrendFeed> {
   const rows = await queryScriptLab<{ item: TrendItem; checked_at: string }>(
-    "SELECT item, checked_at FROM script_lab.trend_references WHERE expires_at > now() ORDER BY checked_at DESC, id LIMIT 500",
+    `SELECT item, checked_at FROM script_lab.trend_references t WHERE expires_at > now()
+      AND (item->>'source' <> 'tiktok' OR id LIKE 'viral-format:%')
+      AND (item->>'source' <> 'instagram' OR EXISTS (
+        SELECT 1 FROM script_lab.instagram_topics h WHERE t.item->>'hashtag' = '#' || h.hashtag
+      ))
+      ORDER BY checked_at DESC, id LIMIT 500`,
     [], 18000,
   );
   const now = Date.now();
@@ -24,18 +29,26 @@ export async function loadTrendFeed(): Promise<TrendFeed> {
     const published = Date.parse(item.publishedAt ?? "");
     return published <= now && published >= now - hours * hour;
   };
-  const items = rows.map(({ item, checked_at }) => item.kind === "ad"
-    ? { ...item, observedAt: new Date(checked_at).toISOString().slice(0, 10) }
-    : item);
-  const instagram = items.filter(item => item.source === "instagram" && recent(item, 720));
-  const weekly = instagram.filter(item => recent(item, 168));
-  const useMonthly = weekly.length < instagramMinimum && instagram.length > 0;
-  const instagramHours = instagram.length ? (useMonthly ? 720 : 168) : null;
+  const items = rows.map(({ item }) => item);
+  const instagramByTopic = new Map<string, TrendItem[]>();
+  for (const item of items) {
+    if (item.source !== "instagram" || !recent(item, 720)) continue;
+    const topic = item.hashtag ?? "#bikecommuting";
+    const group = instagramByTopic.get(topic);
+    if (group) group.push(item);
+    else instagramByTopic.set(topic, [item]);
+  }
+  const instagram = [...instagramByTopic.values()].flatMap(topicItems => {
+    const weekly = topicItems.filter(item => recent(item, 168));
+    const useMonthly = weekly.length < instagramMinimum;
+    return (useMonthly ? topicItems : weekly).map(item => ({ ...item, coverageHours: useMonthly ? 720 : 168 }));
+  });
+  const instagramHours = instagram.some(item => item.coverageHours === 720) ? 720 : instagram.length ? 168 : null;
   return {
     items: [
-      ...items.filter(item => item.source === "tiktok" && (item.kind === "ad" ? item.coverageHours === 168 : recent(item, 168)))
+      ...items.filter(item => item.source === "tiktok" && isPublishableTrend(item))
         .sort((first, second) => (first.rank ?? 0) - (second.rank ?? 0)),
-      ...(useMonthly ? instagram : weekly).map(item => ({ ...item, coverageHours: useMonthly ? 720 : 168 })),
+      ...instagram,
       ...items.filter(item => item.source === "google" && recent(item, 24))
         .sort((first, second) => Number(Boolean(second.searchAnalysis)) - Number(Boolean(first.searchAnalysis))
           || searchVolume(second) - searchVolume(first)
@@ -49,6 +62,11 @@ export async function loadTrendFeed(): Promise<TrendFeed> {
 export async function loadTrendReference(id: string) {
   const feed = await loadTrendFeed();
   const item = feed.items.find(entry => entry.id === id);
+  if (item?.weekly) return {
+    title: item.title, source: item.weekly.platform, url: item.url,
+    hook: item.hook ?? [item.title, item.title],
+    takeaway: item.takeaway ?? [item.weekly.analysis, item.weekly.analysis],
+  };
   if (!item?.hook || !item.takeaway) return undefined;
   return { title: item.title, source: item.source, url: item.url, hook: item.hook, takeaway: item.takeaway };
 }

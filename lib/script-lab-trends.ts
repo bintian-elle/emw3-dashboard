@@ -11,11 +11,19 @@ export type TrendItem = {
   market: string | null;
   publishedAt: string | null;
   observedAt?: string;
+  collectionMode?: "guest" | "signed-in";
   coverageHours: number;
   cover?: string;
   video?: string;
   mediaId?: string;
   durationSeconds?: number;
+  weekly?: {
+    platform: "tiktok" | "instagram";
+    batch: string;
+    category: string;
+    performance: string;
+    analysis: string;
+  };
   hashtag?: string;
   metrics: { label: string; value: string }[];
   hook?: [string, string];
@@ -45,3 +53,7 @@ export type TrendFeed = {
 };
 
 export const emptyTrendFeed: TrendFeed = { items: [], instagramHours: null, updatedAt: null };
+
+export function isPublishableTrend(item: TrendItem): boolean {
+  return item.source !== "tiktok" || Boolean(item.weekly?.analysis.trim());
+}

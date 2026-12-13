@@ -20,11 +20,11 @@ export function DashboardTopBarFrame({ brand, controls, label, children }: {
   );
 }
 
-export function DashboardTopBar({ account, children }: { account: Account; children?: ReactNode }) {
+export function DashboardTopBar({ account, children, signInHref }: { account: Account; children?: ReactNode; signInHref?: string }) {
   return (
     <DashboardTopBarFrame
       brand={<><SiteHomeLogo /><DashboardBrandLinks /></>}
-      controls={<NovaAccountControls account={account} />}
+      controls={<NovaAccountControls account={account} signInHref={signInHref} />}
     >
       {children}
     </DashboardTopBarFrame>
