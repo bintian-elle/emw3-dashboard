@@ -98,7 +98,7 @@ export async function proxy(request: NextRequest) {
   if (/^\/fonts\/overpass\/(?:overpass-(?:400|500|600|700|800)\.ttf|OFL\.txt)$/.test(pathname)) return NextResponse.next();
   if (isLocalScriptLabHost(host) && request.method === "GET" &&
     (pathname === "/brand/bluevua-logo.svg" || pathname === "/brand/biceek-icon.svg" || pathname === "/api/script-lab/trends")) return NextResponse.next();
-  if (process.env.NODE_ENV === "development" && ["localhost", "127.0.0.1", "[::1]"].includes(request.nextUrl.hostname) && (pathname === "/ai-tools" || pathname.startsWith("/ai-tools/") || pathname.startsWith("/api/ai-dashboard/") || /^\/api\/script-lab\/jobs\/[\da-f-]{36}$/i.test(pathname))) return NextResponse.next();
+  if (isLocalScriptLabHost(host) && (pathname === "/ai-tools" || pathname.startsWith("/ai-tools/") || pathname.startsWith("/api/ai-dashboard/") || /^\/api\/script-lab\/jobs\/[\da-f-]{36}$/i.test(pathname))) return NextResponse.next();
   const serviceToken=request.cookies.get(CODEX_SITE_COOKIE)?.value||request.headers.get("authorization")?.replace(/^Bearer /, "");
   if(await validCodexSiteToken(serviceToken)){
     if(!codexReadPath(request.method,pathname))return NextResponse.json({error:"Codex service access is read-only."},{status:403});
