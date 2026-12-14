@@ -291,6 +291,12 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       setReferences("trendIds", enabled ? [...new Set([...trendIds, ...ids])] : trendIds.filter(id => !ids.has(id)));
     },
     messages, thinking, planningTime, stopped, chatError, talk, stopPlanning, recommendation, readyToReview, engine, setEngine, history, archiveConversation,
+    recordRevision(text: string, attachments: VideoChatAttachment[], title: string, jobId: string) {
+      const transcript = parseStored<VideoChatMessage[]>(readGeneratorStorage(messageKey)) ?? [];
+      setMessages([...transcript.slice(-19), { role: "user", text, ...(attachments.length && { attachments }) },
+        { role: "assistant", text: t([ `Grok Bot is revising “${title}”.`, `已提交 Grok Bot 修改「${title}」。` ]) }]);
+      archiveConversation(currentPlan, jobId);
+    },
     deleteConversation(id: string) {
       const archived = parseStored<ArchivedChat[]>(readGeneratorStorage(historyKey)) ?? [];
       if (readGeneratorStorage(conversationKey) === id) writeGeneratorStorage(deletedConversationKey, id);
@@ -452,17 +458,18 @@ export function InternalVideoBatchSettings({ studio, t, hidePersona = false }: {
 
 export function VideoChatComposer({ text, setText, disabled, t, placeholder, onReferences, onSend, onStop, engineControl }: {
   text: string; setText: (text: string) => void; disabled: boolean; t: Translate; placeholder: string;
-  onReferences?: () => void; onSend: (text: string, attachments: VideoChatAttachment[]) => void; onStop?: () => void;
+  onReferences?: () => void; onSend: (text: string, attachments: VideoChatAttachment[]) => void | Promise<boolean>; onStop?: () => void;
   engineControl?: { value: PlanningEngine; onChange: (engine: PlanningEngine) => void };
 }) {
   const [attachments, setAttachments] = useState<VideoChatAttachment[]>([]);
   const [uploadError, setUploadError] = useState("");
   const [reading, setReading] = useState(false);
+  const [sending, setSending] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const engineSelected = useRef(false);
   const engineName = engineControl?.value === "chatgpt" ? "AI Video" : "Grok Bot";
-  const canSend = !disabled && !reading && (Boolean(text.trim()) || attachments.length > 0);
+  const canSend = !disabled && !reading && !sending && (Boolean(text.trim()) || attachments.length > 0);
 
   async function attach(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.currentTarget.files ?? []);
@@ -489,22 +496,27 @@ export function VideoChatComposer({ text, setText, disabled, t, placeholder, onR
       setReading(false);
     }
   }
-  function send(event: FormEvent) {
+  async function send(event: FormEvent) {
     event.preventDefault();
     if (!canSend) return;
-    onSend(text, attachments);
-    setText("");
-    setAttachments([]);
-    setUploadError("");
+    setSending(true);
+    try {
+      if (await onSend(text, attachments) === false) return;
+      setText("");
+      setAttachments([]);
+      setUploadError("");
+    } finally {
+      setSending(false);
+    }
   }
   return <>
-    <form className={styles.composer} onSubmit={send}>
+    <form className={styles.composer} onSubmit={event => void send(event)}>
       {!!attachments.length && <ul className={styles.attachmentList} aria-label={t(["Attachments", "附件"])}>
         {attachments.map((file, index) => <li key={index}><FileText size={14} aria-hidden="true" /><span>{file.name}</span>
           <button type="button" aria-label={t([`Remove ${file.name}`, `移除 ${file.name}`])} onClick={() => setAttachments(current => current.filter((_, position) => position !== index))}><X size={14} aria-hidden="true" /></button>
         </li>)}
       </ul>}
-      <textarea ref={input} rows={2} value={text} maxLength={2000} aria-label={t(["Message", "输入消息"])}
+      <textarea ref={input} rows={2} value={text} maxLength={originalRequirementLength} aria-label={t(["Message", "输入消息"])}
         placeholder={placeholder}
         onKeyDown={event => {
           if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
@@ -548,10 +560,11 @@ export function VideoChatComposer({ text, setText, disabled, t, placeholder, onR
   </>;
 }
 
-export function InternalVideoChat({ studio, t, disabled, freshConversation, onAdopt, onReview, variableLabel, context, activity, onReferences, tools }: {
+export function InternalVideoChat({ studio, t, disabled, freshConversation, onAdopt, onReview, variableLabel, context, activity, onReferences, tools, revision }: {
   studio: Studio; t: Translate; disabled: boolean; freshConversation: boolean; onAdopt: (plan: VideoPlan) => void; onReview: (plan: VideoPlan) => void;
   variableLabel: (id: string) => string;
   context: ReactNode; activity: ReactNode; tools: ReactNode; onReferences: () => void;
+  revision?: { controls: ReactNode; ready: boolean; send: (text: string, attachments: VideoChatAttachment[]) => Promise<boolean> };
 }) {
   const [text, setText] = useState("");
   const titleId = useId();
@@ -593,7 +606,7 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
         {studio.planningTime && <GenerationElapsed {...studio.planningTime} t={t} prefix={studio.thinking || studio.stopped ? " · " : ""} />}
       </p>}
       {studio.chatError && <p role="alert" className={buttons.error}>{studio.chatError}</p>}
-      {recommendation && <div className={styles.proposal}>
+      {!revision && recommendation && <div className={styles.proposal}>
         <div>
           <b>{t(["Recommended changes", "建议调整"])}</b>
           <p>{t(["Enable", "勾选"])} · {labels(recommendation.enableRuleIds) || t(["None", "无"])}</p>
@@ -605,7 +618,7 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
           <button type="button" className={buttons.primary} disabled={disabled} onClick={() => studio.resolveRecommendation(true, onAdopt)}>{t(["Confirm rules", "确认规则"])}</button>
         </div>
       </div>}
-      {studio.readyToReview && <div className={styles.proposal}>
+      {!revision && studio.readyToReview && <div className={styles.proposal}>
         <div>
           <b>{t([`Current rules · ${studio.scriptCount} scripts`, `当前规则 · ${studio.scriptCount} 条剧本`])}</b>
           <p>{labels([...new Set([...studio.currentPlan.ruleIds, ...studio.currentPlan.directions.flatMap(group => group.ruleIds)])]) || t(["No variables selected", "本轮未选变量"])}</p>
@@ -618,12 +631,16 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
     </div>
     <div className={styles.composerDock}>
     <div className={styles.contextChips}>{context}</div>
-    <VideoChatComposer text={text} setText={setText} disabled={disabled || studio.thinking} t={t}
-      engineControl={{ value: studio.engine, onChange: studio.setEngine }}
+    {revision?.controls}
+    <VideoChatComposer text={text} setText={setText} disabled={disabled || studio.thinking || Boolean(revision && !revision.ready)} t={t}
+      engineControl={revision ? undefined : { value: studio.engine, onChange: studio.setEngine }}
       onStop={studio.thinking ? studio.stopPlanning : undefined}
-      placeholder={t(["Describe your plan changes · @ to choose references", "输入想调整的规则或计划 · @ 选择素材"])} onReferences={onReferences}
+      placeholder={revision ? t(["Describe what Grok Bot should change", "告诉 Grok Bot 要修改哪些细节"])
+        : t(["Describe your plan changes · @ to choose references", "输入想调整的规则或计划 · @ 选择素材"])}
+      onReferences={revision ? undefined : onReferences}
       onSend={(value, files) => {
         followLatest.current = true;
+        if (revision) return revision.send(value, files);
         void studio.talk(value, files, onAdopt);
       }} />
     </div>

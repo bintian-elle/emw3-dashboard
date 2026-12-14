@@ -16,10 +16,10 @@ import { scriptLabSectionPath } from "@/lib/script-lab-navigation";
 import type { VideoJob } from "@/lib/script-lab-video-jobs";
 import { videoExampleUrlInMessage } from "@/lib/script-lab-video-example";
 import { GenerationElapsed, VideoJobProgress } from "./video-job-progress";
-import { useVideoHistory, useVideoJobs, videoEndpoint } from "./use-video-jobs";
+import { useVideoBatch, useVideoHistory, useVideoJobs, videoEndpoint } from "./use-video-jobs";
 import { useGeneratorSelection, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import { ConfirmInternalVideoPlan, InternalVideoBatchSettings, InternalVideoChat, InternalVideoReferences, VideoReferenceTitle, StudioDialog, useInternalVideoStudio } from "./internal-video-studio";
-import { originalRequirementsLimit, parsePlan, type OriginalPlanAttachment, type VideoPlan } from "@/lib/script-lab-video-plan";
+import { originalRequirementsLimit, parsePlan, type OriginalPlanAttachment, type VideoChatAttachment, type VideoPlan } from "@/lib/script-lab-video-plan";
 import studioStyles from "./internal-video-studio.module.css";
 import { useScriptLabRules } from "./use-script-lab-rules";
 import { grokErrorMessage, grokGenerating, useGrokJob } from "./use-grok-job";
@@ -79,6 +79,14 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const resultUrl = job?.status === "completed" && job.first_script_id
     ? `${scriptLabSectionPath("candidates", customer)}?${new URLSearchParams({ batch: job.batch_id, script: job.first_script_id })}`
     : undefined;
+  const [revisionBatchId, setRevisionBatchId] = useState<string>();
+  const [revisionScriptId, setRevisionScriptId] = useState<string>();
+  const [revisionError, setRevisionError] = useState("");
+  const revisionRequest = useRef<{ fingerprint: string; id: string } | undefined>(undefined);
+  const revisionMode = Boolean(revisionBatchId && resultUrl && job?.batch_id === revisionBatchId);
+  const { batch: revisionBatch, failed: revisionBatchFailed } = useVideoBatch(customer, revisionMode ? revisionBatchId ?? null : null,
+    canManage ? selectionScope : undefined);
+  const revisionScript = revisionBatch?.scripts.find(script => script.id === revisionScriptId) ?? revisionBatch?.scripts[0];
   const [statusError, setStatusError] = useState("");
   const [savingStatuses, setSavingStatuses] = useState<ReadonlySet<string>>(new Set());
 
@@ -253,6 +261,41 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     }
   }
 
+  async function sendRevision(text: string, attachments: VideoChatAttachment[]) {
+    if (!revisionBatch || !revisionScript || preparing || inProgress) return false;
+    const note = text.trim() || t(["Revise this script using the attached instructions.", "请按附件里的要求修改这条剧本。"]);
+    const input = { action: "revise_script", batch_id: revisionBatch.batch_id, script_id: revisionScript.id,
+      script_revision: revisionScript.revision, note, attachments };
+    const fingerprint = JSON.stringify(input);
+    const requestId = revisionRequest.current?.fingerprint === fingerprint ? revisionRequest.current.id : crypto.randomUUID();
+    revisionRequest.current = { fingerprint, id: requestId };
+    setPreparing(true);
+    setRevisionError("");
+    const started = new Date().toISOString();
+    try {
+      const response = await fetch(videoEndpoint(customer), {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...input, request_id: requestId }),
+      });
+      const result = await response.json() as { jobId?: string; error?: string };
+      if (!response.ok || !result.jobId) throw new Error(result.error ?? "unavailable");
+      studio.recordRevision(note, attachments, t(revisionScript.pain), result.jobId);
+      writeGeneratorStorage(grokTimerKey, `${result.jobId}:${started}`);
+      writeGeneratorStorage(grokKey, result.jobId);
+      writeGeneratorStorage(jobKey, result.jobId);
+      revisionRequest.current = undefined;
+      setRevisionBatchId(undefined);
+      return true;
+    } catch (error) {
+      const code = error instanceof Error ? error.message : "unavailable";
+      if (code === "grok_dispatch_failed") revisionRequest.current = undefined;
+      setRevisionError(code);
+      return false;
+    } finally {
+      setPreparing(false);
+    }
+  }
+
   const preparationMessages: Record<string, LocalizedText> = {
     grok_not_configured: ["Grok Bot is not configured.", "Grok Bot 尚未配置。"],
     grok_dispatch_failed: ["Grok Bot did not accept the request. Try again.", "Grok Bot 未接收请求，请重试。"],
@@ -416,7 +459,16 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const preview = <>
       {resultUrl && <div className={styles.actions}>
         <Link className={rulesStyles.primary} href={resultUrl}>{t(["View generated scripts", "查看已生成剧本"])}</Link>
-        <button type="button" className={rulesStyles.secondary} onClick={() => writeGeneratorStorage(jobKey, "")}>
+        {canManage && job?.is_mine && !revisionMode && <button type="button" className={rulesStyles.secondary}
+          disabled={studio.thinking || preparing} onClick={() => {
+            setRevisionScriptId(job.first_script_id ?? undefined);
+            setRevisionError("");
+            setRevisionBatchId(job.batch_id);
+          }}>{t(["Revise script with Grok Bot", "让 Grok Bot 修改剧本"])}</button>}
+        <button type="button" className={rulesStyles.secondary} disabled={preparing} onClick={() => {
+          setRevisionBatchId(undefined);
+          writeGeneratorStorage(jobKey, "");
+        }}>
           {t(["Start another batch", "开启新批次"])}
         </button>
       </div>}
@@ -445,6 +497,21 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
             if (resultUrl) writeGeneratorStorage(jobKey, "");
           }} onReview={reviewPlan} onReferences={() => setContextDialog("references")}
           activity={<div className={studioStyles.activity}>{preview}{resultUrl && jobActivity}</div>}
+          revision={revisionMode ? { ready: Boolean(revisionScript), send: sendRevision, controls: <>
+            <div className={studioStyles.contextChips}>
+              {revisionBatch?.scripts.length ? <select aria-label={t(["Script to revise", "要修改的剧本"])}
+                value={revisionScript?.id ?? ""} disabled={preparing} onChange={event => setRevisionScriptId(event.target.value)}>
+                {revisionBatch.scripts.map(script => <option key={script.id} value={script.id}>{t(script.pain)}</option>)}
+              </select> : <span role="status">{revisionBatchFailed ? t(["Could not load the scripts.", "无法加载原剧本。"])
+                : t(["Loading scripts…", "正在加载剧本…"])}</span>}
+              <button type="button" disabled={preparing} onClick={() => setRevisionBatchId(undefined)}>
+                {t(["Back to rule planning", "返回规则推荐"])}
+              </button>
+            </div>
+            {revisionError && <p className={rulesStyles.error} role="alert">{t(preparationMessages[revisionError] ??
+              (revisionError === "version_changed" ? ["This script changed. Reload the page before revising it.", "原剧本已变更，请刷新后再修改。"]
+                : ["Could not submit the revision. Try again.", "无法提交修改，请重试。"]))}</p>}
+          </> } : undefined}
           tools={<>
             <button type="button" onClick={() => setContextDialog("history")}>{t(["History", "历史记录"])}</button>
             <button type="button" disabled={preparing} onClick={() => {
@@ -510,6 +577,8 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
           <ul className={studioStyles.historyList}>{studio.history.filter(entry => entry.messages.length).map(entry => <li key={entry.id} className={studioStyles.historyConversation}>
             <button type="button" disabled={studio.thinking || preparing || inProgress} onClick={() => {
               adoptPlan(studio.restoreConversation(entry), true);
+              setRevisionBatchId(undefined);
+              writeGeneratorStorage(jobKey, entry.jobId ?? "");
               setChatVersion(version => version + 1);
               setContextDialog(undefined);
             }}><strong>{entry.messages[0]?.text || t(["Script batch", "剧本批次"])}</strong>

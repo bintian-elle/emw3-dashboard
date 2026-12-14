@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { isLocalScriptLabHost } from "./script-lab-host";
 import { getVideoActor } from "./script-lab-video-actor";
-import { cancelVideoJob, deleteVideoCandidates, enqueueVideoJob, listVideoHistory, listVideoJobs, loadVideoBatch, loadVideoJob } from "./script-lab-video-job-store";
+import { cancelVideoJob, deleteVideoCandidates, enqueueVideoJob, listVideoHistory, listVideoJobs, loadVideoBatch, loadVideoJob, loadVideoSourcePayload } from "./script-lab-video-job-store";
 import { videoIdPattern } from "./script-lab-video-jobs";
 import { prepareScriptLabVideoRequest } from "./script-lab-video-request";
 import { prepareInternalVideoPlan } from "./script-lab-internal-plan";
@@ -17,7 +17,7 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
     return reply({ error: "forbidden" }, 403);
   }
 
-  let input: { action?: unknown; job_id?: unknown; batch_id?: unknown; script_ids?: unknown; selected_rule_ids?: unknown; trend_id?: unknown; plan?: unknown; original_requirements?: unknown; original_attachments?: unknown; request_id?: unknown; provider?: unknown } | null;
+  let input: { action?: unknown; job_id?: unknown; batch_id?: unknown; script_ids?: unknown; selected_rule_ids?: unknown; trend_id?: unknown; plan?: unknown; original_requirements?: unknown; original_attachments?: unknown; request_id?: unknown; provider?: unknown; script_id?: unknown; script_revision?: unknown; note?: unknown; attachments?: unknown } | null;
   try {
     if (request.headers.get("content-type")?.split(";")[0] !== "application/json") return reply({ error: "invalid_request" }, 415);
     const text = await request.text();
@@ -31,6 +31,42 @@ export async function prepareVideoRequest(request: NextRequest, visibility: "pub
   try {
     const actor = await getVideoActor(visibility, host);
     if (!actor) return reply({ error: "forbidden" }, 403);
+    if (input?.action === "revise_script") {
+      const { batch_id: batchId, script_id: scriptId, script_revision: revision, request_id: requestId, note, attachments } = input;
+      if (typeof batchId !== "string" || !videoIdPattern.test(batchId) || typeof requestId !== "string" || !videoIdPattern.test(requestId) ||
+          typeof scriptId !== "string" || !scriptId.startsWith(`${batchId}-`) || typeof revision !== "string" || revision.length > 128 ||
+          typeof note !== "string" || !note.trim() || note.length > originalRequirementLength || note.includes("\0") ||
+          !Array.isArray(attachments) || attachments.length > videoChatUpload.maxFiles ||
+          !attachments.every(file => file && typeof file.name === "string" && file.name.length <= 180 &&
+            /\.(txt|md|csv|json)$/i.test(file.name) && typeof file.content === "string" && file.content.trim() &&
+            file.content.length <= videoChatUpload.maxCharacters && !file.content.includes("\0"))) {
+        return reply({ error: "invalid_request" }, 400);
+      }
+      const ordinal = scriptId.slice(batchId.length + 1);
+      if (!/^[1-9]\d{0,3}$/.test(ordinal)) return reply({ error: "invalid_request" }, 400);
+      const source = await loadVideoSourcePayload(batchId, visibility, actor.email);
+      if (!source) return reply({ error: "forbidden" }, 403);
+      const batch = await loadVideoBatch(batchId, visibility);
+      const script = batch?.scripts.find(item => item.id === scriptId && item.revision === revision);
+      const originalItem = Array.isArray(source.items) ? source.items[Number(ordinal) - 1] : undefined;
+      if (!script || !originalItem || typeof originalItem !== "object") return reply({ error: "version_changed" }, 409);
+      const board = batch?.storyboards.find(item => item.script_id === scriptId && item.script_revision === revision);
+      const prior = source.regeneration && typeof source.regeneration === "object" ? source.regeneration as Record<string, unknown> : undefined;
+      const priorNotes = Array.isArray(prior?.previous_notes) ? prior.previous_notes : [];
+      const payload = {
+        ...source, run_id: requestId, batch_id: requestId, mode: "script", provider: "grok",
+        output_count: 1, excluded_count: 0, include_storyboard: true, single_language: true,
+        items: [{ ...originalItem, item_id: `${requestId}:1`, candidate_combination: script.combination }],
+        regeneration: {
+          source_batch_id: batchId, source_script_id: scriptId, source_script_revision: revision,
+          original_title: script.pain, original_language: script.language, original_script: script.copy,
+          original_storyboard: board?.storyboard, original_rationale: script.rationale,
+          review_note: note.trim(), attachments: attachments.map(({ name, content }) => ({ name, content })),
+          previous_notes: [...priorNotes, ...(typeof prior?.review_note === "string" ? [prior.review_note] : [])].slice(-10),
+        },
+      };
+      return reply(await submitGrokScriptJob(payload, actor, requestId, visibility), 202);
+    }
     if (input?.action === "delete_candidates") {
       const { batch_id: batch, script_ids: ids } = input;
       if (typeof batch !== "string" || !videoIdPattern.test(batch) || !Array.isArray(ids) ||

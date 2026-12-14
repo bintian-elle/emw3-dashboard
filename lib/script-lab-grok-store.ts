@@ -43,16 +43,18 @@ export async function submitGrokScriptJob(data: Params, actor: Actor, jobId: str
     output_language: expectedScriptLanguage(item.fixed_elements ?? []),
   }));
   const params = {
+    ...brief,
     kind: "script", callback_contract: "script-lab-grok-v1",
     require_trend_attribution: Array.isArray(trend_references) && trend_references.length > 0,
     output_instructions: [
+      ...(data.regeneration ? ["Revise the supplied original script and storyboard using regeneration.review_note and its attachments. Preserve the language, persona, and details unaffected by the requested changes. Return one complete updated version in the usual format."] : []),
       "Write every generated text field only in the item's output_language (or the confirmed market language). Use plain strings and omit translations.",
       "POST {jobId,status:'done',scripts:[...]} to callbackUrl. Match the count and copy each item_id exactly.",
       "Read params.trend_references before drafting. Each script returns trend_references_used: [{title,url,reason}] with the exact title and URL of each trend actually used and a brief reason explaining what informed the script. Return [] if none were used.",
       "Script fields: item_id, language, title, copy:{hook,body,cta}, rationale:{context,proof,check}, storyboard:{scenes:[{startSeconds,endSeconds,visual,voiceover,subtitle,visualPrompt,purpose}]}, compliance:{checks:[{check_id,rule_id,status,field_path,shot_no,note,evidence_refs}]}.",
       "Storyboard seconds are integers, contiguous from zero through the selected length or 30 seconds. Checks require unique IDs, status passed/failed/needs_verification/not_applicable, nullable rule_id/field_path/shot_no, one-based shot numbers, and an evidence_refs array.",
     ].join(" "),
-    items: outputItems, ...brief, rules, excellent_examples, trend_references,
+    items: outputItems, rules, excellent_examples, trend_references,
   };
   const [row] = await queryScriptLabFor<{ created: boolean }>(visibility,
     `SELECT script_lab.start_grok_job($1::uuid,$2,$3,$4,$5::jsonb) AS created`,

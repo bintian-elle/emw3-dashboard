@@ -117,11 +117,12 @@ export async function loadVideoJob(jobId: string, visibility: Visibility) {
   return job;
 }
 
-export async function loadVideoSourcePayload(batchId: string, visibility: Visibility) {
+export async function loadVideoSourcePayload(batchId: string, visibility: Visibility, ownerEmail = "") {
   const [row] = await queryScriptLabFor<{ payload: Record<string, unknown> & Pick<RequestPayload, "project_id"> }>(visibility,
     `SELECT j.payload || jsonb_build_object('project_id', p.slug) AS payload FROM script_lab.video_jobs j JOIN script_lab.projects p ON p.slug=j.project_slug
-     WHERE p.slug='biceek' ${visible(visibility)} AND j.batch_id=$1::uuid AND j.mode='script' AND j.status='completed'`,
-    [batchId],
+     WHERE p.slug='biceek' ${visible(visibility)} AND j.batch_id=$1::uuid AND j.mode='script' AND j.status='completed'
+       AND ($2 = '' OR lower(j.requested_by) = lower($2))`,
+    [batchId, ownerEmail],
   );
   return row?.payload;
 }

@@ -145,6 +145,17 @@ details .confirmFields { margin-top: .6rem; }
 .chatMessage p { padding: .75rem .9rem; line-height: 1.6; }
 .composerDock { display: grid; gap: .55rem; padding: .8rem; border-top: 1px solid var(--color-border-button-default); }
 .contextChips button { background: var(--color-background-secondary-default); font-weight: 650; }
+.contextChips select {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2rem;
+  padding: .28rem .65rem;
+  border-radius: .55rem;
+  border: 1px solid var(--color-border-button-default);
+  background: var(--color-background-primary-default);
+  color: var(--color-text-primary);
+  font-size: .78rem;
+}
 .contextPanel { display: grid; gap: .75rem; padding: 1rem; min-width: 0; }
 .contextSettings { display: grid; align-content: start; gap: .75rem; }
 .contextPanel h2 { font-size: .95rem; font-weight: 680; }
