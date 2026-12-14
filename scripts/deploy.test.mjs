@@ -69,6 +69,14 @@ test('first install, cache reuse, manifest changes and forced reinstall', t => {
   assert.match(f.run({ FORCE_INSTALL: '1' }).calls, /npm ci/);
 });
 
+test('Turbopack builds through the same release and health-check flow', t => {
+  const f = fixture(t);
+  const result = f.run({ DASHBOARD_BUILD_ENGINE: 'turbopack' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.calls, /npm run build:turbo/);
+  assert.match(result.calls, /pm2 restart emw3-dashboard/);
+});
+
 test('failed build never restarts production', t => {
   const result = fixture(t).run({ FAIL_BUILD: '1' });
   assert.notEqual(result.status, 0);

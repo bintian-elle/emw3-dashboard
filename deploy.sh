@@ -38,9 +38,14 @@ else
 fi
 
 echo "3. Building Next.js in a new release directory..."
+case "${DASHBOARD_BUILD_ENGINE:-webpack}" in
+  webpack) build_script=build ;;
+  turbopack) build_script=build:turbo ;;
+  *) echo "DASHBOARD_BUILD_ENGINE must be webpack or turbopack." >&2; exit 1 ;;
+esac
 build_dir=".next-release-${commit:0:7}-$(date +%s)-$$"
 test ! -e "$build_dir"
-NEXT_DIST_DIR="$build_dir" npm run build
+NEXT_DIST_DIR="$build_dir" npm run "$build_script"
 test -s "$build_dir/BUILD_ID"
 mkdir -p "$build_dir/planner"
 cp -R scripts/script-lab/agents "$build_dir/planner/"
