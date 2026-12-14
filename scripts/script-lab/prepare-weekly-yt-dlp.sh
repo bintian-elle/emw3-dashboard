@@ -3,7 +3,7 @@ set -eu
 
 venv="$HOME/.local/share/script-lab/weekly-yt-dlp"
 python="$venv/bin/python"
-version=2026.12.13.232732
+version=2026.12.13.232732.dev0
 curl_version=0.17.2b1
 
 if [ ! -x "$python" ]; then
