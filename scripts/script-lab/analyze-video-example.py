@@ -157,14 +157,18 @@ def trend_media(url, folder):
     return path
 
 
-def public_post_media(source, folder):
+def public_post_media(source, folder, *, python=sys.executable, impersonate=False):
     path = folder / "source.mp4"
-    subprocess.run([sys.executable, "-m", "yt_dlp", "--ignore-config", "--no-playlist",
+    browser = ["--impersonate", "chrome"] if impersonate else []
+    subprocess.run([str(python), "-m", "yt_dlp", "--ignore-config", "--no-playlist", *browser,
         "--socket-timeout", "10", "--retries", "0", "--max-filesize", "50M", "--write-info-json",
         "-f", "best[ext=mp4][height<=1080]/best[ext=mp4]", "-o", str(path), source["url"]],
         timeout=90, check=True, capture_output=True)
-    if not path.is_file() or path.stat().st_size > 50_000_000:
+    if not path.is_file() or not 12 <= path.stat().st_size <= 50_000_000:
         raise ValueError("Public video is unavailable")
+    with path.open("rb") as video:
+        if video.read(12)[4:8] != b"ftyp":
+            raise ValueError("Public video is not MP4")
     return path
 
 

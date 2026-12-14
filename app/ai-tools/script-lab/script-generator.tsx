@@ -15,7 +15,7 @@ import { newVariable, RuleEditor, type RuleEditorInput } from "./rule-editor";
 import { scriptLabSectionPath } from "@/lib/script-lab-navigation";
 import type { VideoJob } from "@/lib/script-lab-video-jobs";
 import { videoExampleUrlInMessage } from "@/lib/script-lab-video-example";
-import { VideoJobProgress } from "./video-job-progress";
+import { GenerationElapsed, VideoJobProgress } from "./video-job-progress";
 import { useVideoHistory, useVideoJobs, videoEndpoint } from "./use-video-jobs";
 import { useGeneratorSelection, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
 import { ConfirmInternalVideoPlan, InternalVideoBatchSettings, InternalVideoChat, InternalVideoReferences, VideoReferenceTitle, StudioDialog, useInternalVideoStudio } from "./internal-video-studio";
@@ -62,7 +62,10 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
   const latestJobId = useGeneratorStorage(jobKey);
   const grokKey = `${jobKey}:grok`;
   const pendingGrok = useGeneratorStorage(grokKey);
+  const grokTimerKey = `${grokKey}:started`;
+  const grokTimer = useGeneratorStorage(grokTimerKey);
   const grokId = pendingGrok && pendingGrok === latestJobId ? pendingGrok : null;
+  const grokStarted = grokId && grokTimer?.startsWith(`${grokId}:`) ? grokTimer.slice(grokId.length + 1) : undefined;
   const grokOutcome = useGrokJob(grokId, customer);
   const jobs = useVideoJobs(customer, !pending, canManage ? selectionScope : undefined, latestJobId || undefined, true);
   const stopEndpoint = canManage ? videoEndpoint(customer) : undefined;
@@ -219,6 +222,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
     }
     setPreparing(true);
     setPlanError("");
+    const started = new Date().toISOString();
     try {
       const response = await fetch(videoEndpoint(customer), {
         method: "POST",
@@ -234,6 +238,7 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
         adoptPlan(confirmation.plan);
         setConfirmation(undefined);
         setSubmitted(result.job);
+        writeGeneratorStorage(grokTimerKey, result.jobId ? `${result.jobId}:${started}` : "");
         writeGeneratorStorage(grokKey, result.jobId ?? "");
         writeGeneratorStorage(jobKey, result.job?.id ?? result.jobId!);
       } else {
@@ -415,7 +420,9 @@ export function ScriptGenerator({ customer, canManage, selectionScope, pending =
           {t(["Start another batch", "开启新批次"])}
         </button>
       </div>}
-      {grokId && !job && !grokOutcome && <p role="status">{t(grokGenerating)}</p>}
+      {grokId && !job && !grokOutcome && <p role="status">
+        {t(grokGenerating)}{grokStarted && <GenerationElapsed started={grokStarted} t={t} />}
+      </p>}
       {grokOutcome?.issue && <p role="alert" className={rulesStyles.error}>{grokErrorMessage(grokOutcome.issue, t) ?? t(["Could not read the task. Try again.", "暂时无法读取任务，请重试。"])}</p>}
       {grokOutcome?.job?.status === "failed" && grokOutcome.job.error !== "cancelled" && <p role="alert" className={rulesStyles.error}>
         {grokErrorMessage(grokOutcome.job.error ?? "grok_failed", t) ?? grokOutcome.job.error}

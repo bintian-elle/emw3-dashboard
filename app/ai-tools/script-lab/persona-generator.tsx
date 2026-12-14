@@ -11,6 +11,7 @@ import { isGeneratedPersona, isPersonaProfile, isStructuredPersona, maxPersonaSe
 import type { LocalizedText } from "@/lib/script-lab-project";
 import type { SiteLanguage } from "@/lib/site-language";
 import { readGeneratorStorage, useGeneratorStorage, writeGeneratorStorage } from "./use-generator-selection";
+import { PersonaWebhookForm } from "./persona-webhook-form";
 import { parseStored } from "./use-video-jobs";
 import styles from "./persona-generator.module.css";
 import workbenchStyles from "./workbench.module.css";
@@ -113,8 +114,8 @@ const messages: Record<string, LocalizedText> = {
   save_unavailable: ["Could not save this persona. Try again.", "暂时无法保存人设，请重试。"],
 };
 
-export function PersonaGenerator({ t, language, selectionScope, customer, canManage }: {
-  customer: boolean; canManage: boolean;
+export function PersonaGenerator({ t, language, selectionScope, customer, canManage, canConfigureWebhook }: {
+  customer: boolean; canManage: boolean; canConfigureWebhook?: boolean;
   t: Translate;
   language: SiteLanguage;
   selectionScope: string;
@@ -147,6 +148,7 @@ export function PersonaGenerator({ t, language, selectionScope, customer, canMan
   const [editIssue, setEditIssue] = useState<LocalizedText>();
   const [running, setRunning] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ id: string; message: LocalizedText; retryNotification?: boolean }>();
   const [issue, setIssue] = useState("");
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "manual">("idle");
 
@@ -218,6 +220,40 @@ export function PersonaGenerator({ t, language, selectionScope, customer, canMan
       : [record, ...current];
     writeGeneratorStorage(storageKey, JSON.stringify(updated));
     setSelectedId(record.id);
+  }
+
+  async function confirmGeneratedPersona() {
+    if (!selected || saving) return;
+    if (!canManage) { setLoginPrompt(value => value + 1); return; }
+    const { id, profile } = selected;
+    const draft = { ...profile, settings: settingsFor(profile, t) };
+    if (!isStructuredPersona(draft)) return;
+    setSaving(true);
+    setConfirmation(undefined);
+    try {
+      const response = await fetch(personaEndpoint, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, profile: draft }),
+      });
+      const { record, notification, error } = await response.json();
+      if (!response.ok || !record) throw new Error(error || "save_unavailable");
+      if (notification !== "failed" && notification !== "pending") {
+        const latest = readPersonas(readGeneratorStorage(teamStorageKey));
+        writeGeneratorStorage(teamStorageKey, JSON.stringify([record, ...latest.filter(row => row.id !== id)]));
+        writeGeneratorStorage(`${teamStorageKey}:etag`, "");
+        const drafts = readPersonas(readGeneratorStorage(storageKey));
+        writeGeneratorStorage(storageKey, JSON.stringify(drafts.filter(row => row.id !== id)));
+      }
+      const message: LocalizedText = notification === "sent" ? ["Persona saved and Slack notified.", "人设已保存，Slack 已通知。"]
+        : notification === "disabled" ? ["Persona saved. Slack delivery is disabled in the local preview.", "人设已保存。本地预览未发送 Slack 通知。"]
+        : notification === "pending" ? ["Persona saved. Slack delivery is in progress.", "人设已保存，Slack 通知正在发送。"]
+        : ["Persona saved. Slack notification failed. You can retry.", "人设已保存，Slack 通知发送失败，可以重试。"];
+      setConfirmation({ id, message, retryNotification: notification === "failed" || notification === "pending" });
+    } catch (error) {
+      setConfirmation({ id, message: error instanceof Error && messages[error.message] || messages.save_unavailable });
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -399,10 +435,18 @@ export function PersonaGenerator({ t, language, selectionScope, customer, canMan
       <Card className={`${styles.panel} ${workbenchStyles.candidateTabPanel}`}>
         <div className={styles.heading}>
           <h2>{t(["01｜Character profile", "01｜人物设定"])}</h2>
-          {result && !edit && <Button variant="secondary" size="small" leadingIcon={Pencil} disabled={running} onClick={() => canManage ? startEdit() : setLoginPrompt(value => value + 1)}>
+          {result && !edit && <Button variant="secondary" size="small" leadingIcon={Pencil} disabled={running || saving} onClick={() => canManage ? startEdit() : setLoginPrompt(value => value + 1)}>
             {t(["Edit character", "编辑人设"])}
           </Button>}
         </div>
+        {!edit && local.some(row => row.id === selected.id) && <div className={styles.actions}>
+          <Button type="button" size="small" disabled={saving} onClick={() => void confirmGeneratedPersona()}>
+            {confirmation?.id === selected.id && confirmation.retryNotification
+              ? t(["Retry Slack notification", "重试 Slack 通知"])
+              : t(["Confirm persona", "确认人设"])}
+          </Button>
+        </div>}
+        {confirmation?.id === selected.id && <p className={styles.muted} role="status">{t(confirmation.message)}</p>}
         {result && settings && <form className={styles.profile} onSubmit={event => void saveEdit(event)}>
           {edit ? <label className={styles.notes}>
             <span>{t(["Character name", "角色姓名"])}</span>
@@ -464,6 +508,7 @@ export function PersonaGenerator({ t, language, selectionScope, customer, canMan
             <Button size="small" variant="secondary" disabled={saving} onClick={() => { setEdit(undefined); setEditIssue(undefined); }}>{t(["Cancel", "取消"])}</Button>
           </div>}
         </form>}
+        {canConfigureWebhook && selected.revision && !edit && <PersonaWebhookForm key={selected.id} id={selected.id} customer={customer} t={t} />}
       </Card>
     </Tabs.Content>}
   </Tabs.Root>;

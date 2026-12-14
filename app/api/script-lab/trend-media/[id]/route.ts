@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 
 const run = promisify(execFile);
 const maxVideoBytes = 50_000_000;
+const maxCoverBytes = 5_000_000;
 const remote = process.env.NODE_ENV === "development" && process.platform !== "linux";
 
 function ssh(command: string) {
@@ -17,6 +18,26 @@ function ssh(command: string) {
 
 async function respond(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  const cover = /^cover-([a-f0-9]{64})$/.exec(id);
+  if (cover) {
+    const directory = process.env.SCRIPT_LAB_WEEKLY_COVER_DIR || join(homedir(), ".local/share/script-lab/weekly-covers");
+    const path = join(directory, cover[1]);
+    try {
+      const file = await stat(path);
+      if (!file.isFile() || file.size < 12 || file.size > maxCoverBytes) return new Response(null, { status: 404 });
+      const data = await readFile(path);
+      const type = data.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? "image/jpeg"
+        : data.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? "image/png"
+        : data.toString("ascii", 0, 4) === "RIFF" && data.toString("ascii", 8, 12) === "WEBP" ? "image/webp" : null;
+      if (!type) return new Response(null, { status: 404 });
+      return new Response(request.method === "HEAD" ? null : new Uint8Array(data), { headers: {
+        "Content-Type": type, "Content-Length": String(data.length),
+        "Cache-Control": "public, max-age=86400, immutable", "X-Content-Type-Options": "nosniff",
+      } });
+    } catch {
+      return new Response(null, { status: 404 });
+    }
+  }
   if (!/^\d{15,24}$/.test(id)) return new Response(null, { status: 404 });
   const path = join(homedir(), ".local/share/script-lab/top-ads", `${id}.mp4`);
   // The filename is digits only. The remote shell expands its own home directory.

@@ -50,11 +50,11 @@ export async function proxy(request: NextRequest) {
   const scriptLabBaselines = pathname === "/script-lab/baselines";
   const scriptLabPlan = pathname === "/script-lab/plan";
   const scriptLabJob = /^\/script-lab\/jobs\/[\da-f-]{36}$/i.test(pathname);
-  const scriptLabWorkspaceWrite = ["/script-lab/instagram-topics", "/script-lab/persona"].includes(pathname);
+  const scriptLabWorkspaceWrite = ["/script-lab/instagram-topics", "/script-lab/persona", "/script-lab/persona/webhook"].includes(pathname);
   const scriptLabPrepare = pathname === "/script-lab/prepare";
   const scriptLabReviews = pathname === "/script-lab/reviews";
   const scriptLabTrendFeed = pathname === "/script-lab/trend-feed";
-  const scriptLabTrendMedia = /^\/script-lab\/trend-media\/\d{15,24}$/.test(pathname);
+  const scriptLabTrendMedia = /^\/script-lab\/trend-media\/(?:\d{15,24}|cover-[a-f0-9]{64})$/.test(pathname);
   const scriptLabHistory = pathname === "/script-lab/rule-history";
   const scriptLabGoogle = pathname === "/script-lab/auth/google";
   const scriptLabCompany = pathname === "/script-lab/company-session";

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Suspense } from "react";
+import { personaWebhookAdmin } from "@/lib/script-lab-persona-webhook";
 import { currentSiteUser } from "@/lib/current-site-user";
 import type { ScriptLabSection } from "@/lib/script-lab-navigation";
 import ScriptLabWorkbench from "./workbench";
@@ -28,5 +29,5 @@ async function LoadedProjectPage({ visibility, section, customerProfile }: Props
   const selectionScope = user?.email
     ? createHash("sha256").update(user.email.trim().toLowerCase()).digest("hex")
     : visibility === "public" ? "public-guest" : "internal-local";
-  return <ScriptLabWorkbench key={selectionScope} selectionScope={selectionScope} publicView={visibility === "public"} canManageRules={visibility === "internal" || Boolean(user)} section={section} ruleSourceUrl={ruleSourceUrl} />;
+  return <ScriptLabWorkbench key={selectionScope} selectionScope={selectionScope} publicView={visibility === "public"} canManageRules={visibility === "internal" || Boolean(user)} canConfigurePersonaWebhook={user?.email.trim().toLowerCase() === personaWebhookAdmin} section={section} ruleSourceUrl={ruleSourceUrl} />;
 }

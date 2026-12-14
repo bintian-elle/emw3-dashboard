@@ -1,4 +1,5 @@
 import "server-only";
+import { resolvePersonaWebhook } from "./script-lab-persona-webhook";
 import { expectedScriptLanguage } from "./script-lab-grok-result";
 import { SCRIPT_LAB_PUBLIC_HOST } from "./script-lab-host";
 import type { ScriptJobKind, ScriptJobStatus } from "./script-lab-provider";
@@ -31,33 +32,10 @@ export async function getGrokJob(jobId: string, email: string, visibility: Scrip
   return row;
 }
 
-export function resolveWebhook(personaId: string | undefined) {
-  const configured = process.env.GROK_BOT_WEBHOOK_URLS?.trim();
-  let urls: Record<string, unknown> = {};
-  if (configured) {
-    try {
-      const parsed: unknown = JSON.parse(configured);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error();
-      urls = parsed as Record<string, unknown>;
-    } catch { throw new Error("grok_not_configured"); }
-  }
-  const name = personaId ?? "default";
-  const address = Object.hasOwn(urls, name) ? urls[name] : undefined;
-  const webhook = typeof address === "string" && address.trim() ? address.trim()
-    : personaId ? undefined : typeof urls["ellie-brooks"] === "string" ? urls["ellie-brooks"].trim() : process.env.GROK_BOT_WEBHOOK_URL?.trim();
-  if (!webhook) throw new Error(personaId ? "persona_webhook_not_configured" : "grok_not_configured");
-  let url: URL;
-  try { url = new URL(webhook); } catch { throw new Error("grok_not_configured"); }
-  const local = process.env.NODE_ENV === "development" && url.protocol === "http:" && url.hostname === "127.0.0.1";
-  if ((!local && url.protocol !== "https:") || url.username || url.password) throw new Error("grok_not_configured");
-  return url;
-}
-
 export async function submitGrokScriptJob(data: Params, actor: Actor, jobId: string, visibility: ScriptLabVisibility = "internal") {
   const persona = data.persona as { id?: string } | undefined;
-  const url = resolveWebhook(persona?.id);
-  const key = process.env.GROK_BOT_WEBHOOK_KEY?.trim();
-  if (!key || !process.env.SCRIPT_LAB_CALLBACK_SECRET?.trim()) throw new Error("grok_not_configured");
+  if (!process.env.SCRIPT_LAB_CALLBACK_SECRET?.trim()) throw new Error("grok_not_configured");
+  const { url, key } = await resolvePersonaWebhook(persona?.id, visibility);
 
   const { items, rules, excellent_examples, trend_references, ...brief } = data;
   const outputItems = (items as { item_id: string; fixed_elements?: { dimension_code: string; value_code: string }[] }[]).map(item => ({

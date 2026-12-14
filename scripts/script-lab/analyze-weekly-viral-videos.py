@@ -47,22 +47,12 @@ def analyze(item, *, player_only=False):
         raise ValueError("Original post ID does not match")
     with tempfile.TemporaryDirectory(prefix="script-lab-viral-analysis-") as tmp:
         folder = Path(tmp)
-        try:
-            completed = subprocess.run(["node", str(ROOT / "capture-youtube-example.mjs"),
-                source["id"], str(folder), source["platform"], item["url"]],
-                timeout=250, check=True, capture_output=True, text=True)
-            decoded = json.loads(completed.stdout)
-            duration = decoded["duration"]
-            frames = [(frame["time"], folder / frame["file"]) for frame in decoded["frames"]]
-            sheet = WORKER["contact_sheet"](frames, folder)
-            print(f"{item['id']}: player confirmed, {len(frames)} captured frames", flush=True)
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-            detail = next((line.strip() for line in (getattr(exc, "stderr", "") or "").splitlines()
-                           if re.match(r"^[A-Za-z]*Error:", line)), type(exc).__name__)
-            print(f"{item['id']}: embedded player: {detail}", flush=True)
-            if player_only:
-                return None
-            duration, frames, sheet = sample_public_media(source, folder)
+        sampled = None if player_only else sample_public_media(source, folder)
+        if sampled is None:
+            sampled = sample_player(item, source, folder)
+        if sampled is None:
+            return None
+        duration, frames, sheet = sampled
         print(f"{item['id']}: sampled {len(frames)} frames", flush=True)
         post_id = source["id"]
         output = folder / "result.json"
@@ -85,25 +75,61 @@ def analyze(item, *, player_only=False):
                     raise
 
 
-def sample_public_media(source, folder):
-    media_folder = folder / "direct-media"
-    media_folder.mkdir()
+def sample_player(item, source, folder):
     try:
-        original = PUBLIC_POST["read_public_post"](source).get("media")
-        safe_media = WORKER["verified_media_url"]({"video": original})
-        if not safe_media and source["platform"] == "tiktok" and isinstance(original, str):
-            parsed = urlsplit(original)
-            if (parsed.scheme == "https" and not parsed.username and not parsed.password
-                    and not parsed.port and (parsed.hostname or "").endswith(".tiktok.com")):
-                safe_media = original
-        if not safe_media:
-            raise ValueError("Public MP4 link is unavailable")
-        media = WORKER["trend_media"](safe_media, media_folder)
+        completed = subprocess.run(["node", str(ROOT / "capture-youtube-example.mjs"),
+            source["id"], str(folder), source["platform"], item["url"]],
+            timeout=250, check=True, capture_output=True, text=True)
+        decoded = json.loads(completed.stdout)
+        duration = decoded["duration"]
+        frames = [(frame["time"], folder / frame["file"]) for frame in decoded["frames"]]
+        sheet = WORKER["contact_sheet"](frames, folder)
+        print(f"{item['id']}: player confirmed, {len(frames)} captured frames", flush=True)
+        return duration, frames, sheet
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-        print(f"{source['key']}: direct media unavailable ({type(exc).__name__}); trying yt-dlp", flush=True)
-        media_folder = folder / "downloaded-media"
+        detail = next((line.strip() for line in (getattr(exc, "stderr", "") or "").splitlines()
+                       if re.match(r"^[A-Za-z]*Error:", line)), type(exc).__name__)
+        print(f"{item['id']}: embedded player: {detail}", flush=True)
+        return None
+
+
+def sample_public_media(source, folder):
+    python = Path(os.environ.get("SCRIPT_LAB_WEEKLY_YTDLP_PYTHON",
+        Path.home() / ".local/share/script-lab/weekly-yt-dlp/bin/python"))
+    if python.is_file():
+        for mode in ("default", "chrome"):
+            media_folder = folder / f"yt-dlp-{mode}"
+            media_folder.mkdir()
+            try:
+                media = WORKER["public_post_media"](source, media_folder, python=python, impersonate=mode == "chrome")
+            except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                print(f"{source['key']}: yt-dlp {mode} failed ({type(exc).__name__})", flush=True)
+            else:
+                print(f"{source['key']}: yt-dlp {mode} downloaded MP4", flush=True)
+                break
+        else:
+            media = None
+    else:
+        print(f"{source['key']}: weekly yt-dlp environment unavailable", flush=True)
+        media = None
+
+    if media is None:
+        media_folder = folder / "direct-media"
         media_folder.mkdir()
-        media = WORKER["public_post_media"](source, media_folder)
+        try:
+            original = PUBLIC_POST["read_public_post"](source).get("media")
+            safe_media = WORKER["verified_media_url"]({"video": original})
+            if not safe_media and source["platform"] == "tiktok" and isinstance(original, str):
+                parsed = urlsplit(original)
+                if (parsed.scheme == "https" and not parsed.username and not parsed.password
+                        and not parsed.port and (parsed.hostname or "").endswith(".tiktok.com")):
+                    safe_media = original
+            if not safe_media:
+                raise ValueError("Public MP4 link is unavailable")
+            media = WORKER["trend_media"](safe_media, media_folder)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+            print(f"{source['key']}: direct media unavailable ({type(exc).__name__})", flush=True)
+            return None
     duration, frames = WORKER["sample_file"](media, media_folder, adaptive=True)
     return duration, frames, WORKER["contact_sheet"](frames, media_folder)
 
@@ -121,7 +147,7 @@ def process(item, *, player_only=False):
         print(f"{item['id']}: skipped ({type(exc).__name__})", flush=True)
         return False
     if result is None:
-        print(f"{item['id']}: skipped (browser-only capture unavailable)", flush=True)
+        print(f"{item['id']}: skipped (video unavailable)", flush=True)
         return False
     result["analysisBasis"] = "video"
     db(f"""

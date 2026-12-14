@@ -1,17 +1,65 @@
 #!/usr/bin/env python3
 """Read public counters and original covers for the weekly video feed."""
 from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
 import json
+import os
+from tempfile import NamedTemporaryFile
 import re
 import runpy
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, urlopen
 
 ROOT = Path(__file__).resolve().parent
 COMMON = runpy.run_path(str(ROOT / "analyze-video-example.py"))
 db = COMMON["database"]
 sql_text = COMMON["sql_text"]
+
+
+COVER_DIR = Path(os.environ.get("SCRIPT_LAB_WEEKLY_COVER_DIR") or Path.home() / ".local/share/script-lab/weekly-covers")
+MAX_COVER_BYTES = 5_000_000
+
+
+def allowed_cover(url, platform):
+    if not isinstance(url, str):
+        return False
+    hosts = (".cdninstagram.com", ".fbcdn.net") if platform == "instagram" else (
+        ".tiktokcdn.com", ".tiktokcdn-us.com", ".tiktokcdn-eu.com")
+    try:
+        image = urlsplit(url)
+        return (image.scheme == "https" and image.username is None and image.password is None
+                and image.port is None and (image.hostname or "").endswith(hosts))
+    except ValueError:
+        return False
+
+
+def save_cover(url, source):
+    if not allowed_cover(url, source["platform"]):
+        raise ValueError("Unsupported cover URL")
+    request = Request(url, headers={
+        "User-Agent": "Mozilla/5.0", "Accept": "image/jpeg,image/png,image/webp",
+        "Referer": "https://www.instagram.com/" if source["platform"] == "instagram" else "https://www.tiktok.com/",
+    })
+    with build_opener(COMMON["NoMediaRedirect"]).open(request, timeout=12) as response:
+        data = response.read(MAX_COVER_BYTES + 1)
+    if not 12 <= len(data) <= MAX_COVER_BYTES or not (
+        data.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n"))
+        or (data.startswith(b"RIFF") and data[8:12] == b"WEBP")
+    ):
+        raise ValueError("Invalid cover image")
+    filename = sha256(data).hexdigest()
+    COVER_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    target = COVER_DIR / filename
+    if not target.is_file():
+        with NamedTemporaryFile(dir=COVER_DIR, delete=False) as temporary:
+            try:
+                temporary.write(data)
+                temporary.close()
+                os.replace(temporary.name, target)
+            finally:
+                Path(temporary.name).unlink(missing_ok=True)
+    return f"/script-lab/trend-media/cover-{filename}"
 
 
 def parse_post(html, platform, post_id):
@@ -29,7 +77,7 @@ def parse_post(html, platform, post_id):
             "comments": (node.get("edge_media_to_comment") or {}).get("count"),
         }
         media = node.get("video_url")
-        cover = node.get("display_url")
+        covers = [node.get("display_url")]
     else:
         script = re.search(r'<script[^>]*id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', html, re.S)
         if not script:
@@ -42,18 +90,11 @@ def parse_post(html, platform, post_id):
                     (("views", "playCount"), ("likes", "diggCount"), ("comments", "commentCount"), ("shares", "shareCount"))}
         video = node.get("video") or {}
         media = video.get("playAddr")
-        cover = video.get("cover") or video.get("originCover")
-    if isinstance(cover, str):
-        image = urlsplit(cover)
-        cdn_hosts = (".cdninstagram.com", ".fbcdn.net") if platform == "instagram" else (".tiktokcdn.com", ".tiktokcdn-us.com", ".tiktokcdn-eu.com")
-        if (image.scheme != "https" or image.username or image.password or image.port
-                or not (image.hostname or "").endswith(cdn_hosts)):
-            cover = None
-    else:
-        cover = None
+        covers = [video.get("cover"), video.get("originCover")]
+    covers = list(dict.fromkeys(url for url in covers if allowed_cover(url, platform)))
     return {"metrics": [{"label": label, "value": str(value)} for label, value in counters.items()
                         if (isinstance(value, int) and not isinstance(value, bool) and value >= 0)
-                        or (isinstance(value, str) and value.isascii() and value.isdecimal())], "media": media, "cover": cover}
+                        or (isinstance(value, str) and value.isascii() and value.isdecimal())], "media": media, "covers": covers}
 
 
 def read_public_post(source):
@@ -73,11 +114,21 @@ def refresh(item):
         source = COMMON["source_from_url"](item["url"])
         if item["id"] != f"viral-format:{source['key']}":
             raise ValueError("Unexpected source ID")
-        post = read_public_post(source)
+        try:
+            post = read_public_post(source)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"{item['id']}: public post unavailable ({type(exc).__name__})", flush=True)
+            post = {}
         counters = post.get("metrics", [])
         updates = {"metrics": counters} if counters else {}
-        if post.get("cover"):
-            updates["cover"] = post["cover"]
+        for url in dict.fromkeys([*post.get("covers", []), item.get("cover")]):
+            if not allowed_cover(url, source["platform"]):
+                continue
+            try:
+                updates["cover"] = save_cover(url, source)
+                break
+            except (OSError, ValueError) as exc:
+                print(f"{item['id']}: cover download failed ({type(exc).__name__})", flush=True)
         if updates:
             db(f"""
                 WITH updated AS (
@@ -89,7 +140,7 @@ def refresh(item):
                 ) SELECT to_json(count(*)) FROM updated;
             """)
         print(f"{item['id']}: {', '.join(count['label'] for count in counters) or 'no public counters'}"
-              f"; cover {'available' if post.get('cover') else 'unavailable'}", flush=True)
+              f"; cover {'saved locally' if updates.get('cover') else 'unchanged'}", flush=True)
     except (OSError, ValueError, KeyError, TypeError) as exc:
         print(f"{item['id']}: public counters unavailable ({type(exc).__name__})", flush=True)
 

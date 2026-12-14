@@ -2,7 +2,7 @@
 
 import { ArrowUp, FileText, Plus, Sparkles, Square, X } from "lucide-react";
 import { Dialog, DropdownMenu } from "radix-ui";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type FormEvent, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { videoExampleUrlInMessage } from "@/lib/script-lab-video-example";
@@ -22,6 +22,25 @@ import styles from "./internal-video-studio.module.css";
 type Translate = (value: LocalizedText) => string;
 type PlanningEngine = "grok" | "chatgpt";
 type RuleRecommendation = { enableRuleIds: string[]; disableRuleIds: string[]; count?: number };
+type PlanningTime = { started: string; finished?: string };
+type ChatActivity = {
+  controller?: AbortController;
+  recommendation?: RuleRecommendation;
+  readyToReview?: boolean;
+  engine?: PlanningEngine;
+  planningTime?: PlanningTime;
+  stopped?: boolean;
+  chatError?: string;
+};
+
+const idleActivity: ChatActivity = {};
+const chatActivities = new Map<string, ChatActivity>();
+const chatActivityListeners = new Set<() => void>();
+function subscribeChatActivity(listener: () => void) {
+  chatActivityListeners.add(listener);
+  return () => { chatActivityListeners.delete(listener); };
+}
+
 type Selections = { exampleIds: string[]; trendIds: string[] };
 type ArchivedChat = { id: string; at: string; messages: VideoChatMessage[]; plan: VideoPlan; jobId?: string };
 type StudioDraft = Omit<VideoPlan, "ruleIds" | "personaId"> & { personaId?: string | null; customReferences?: (keyof Selections)[] };
@@ -77,15 +96,19 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     writeGeneratorStorage(historyKey, JSON.stringify([entry, ...archived.filter(row => row.id !== id)].slice(0, 25)));
     writeGeneratorStorage(conversationKey, id);
   }
-  const [recommendation, setRecommendation] = useState<RuleRecommendation>();
-  const [readyToReview, setReadyToReview] = useState(false);
-  const [engine, setEngine] = useState<PlanningEngine>("grok");
-  const [thinking, setThinking] = useState(false);
-  const [planningTime, setPlanningTime] = useState<{ started: string; finished?: string }>();
-  const [stopped, setStopped] = useState(false);
-  const [chatError, setChatError] = useState("");
+  const getActivity = () => chatActivities.get(messageKey) ?? idleActivity;
+  const activity = useSyncExternalStore(subscribeChatActivity, getActivity, () => idleActivity);
+  const { recommendation, readyToReview = false, engine = "grok", planningTime, stopped = false, chatError = "" } = activity;
+  const thinking = Boolean(activity.controller);
+  function updateActivity(patch: Partial<ChatActivity>) {
+    chatActivities.set(messageKey, { ...getActivity(), ...patch });
+    for (const listener of chatActivityListeners) listener();
+  }
+  const setRecommendation = (value?: RuleRecommendation) => updateActivity({ recommendation: value });
+  const setReadyToReview = (value: boolean) => updateActivity({ readyToReview: value });
+  const setEngine = (value: PlanningEngine) => updateActivity({ engine: value });
+  const setChatError = (value: string) => updateActivity({ chatError: value });
   const optionsController = useRef<AbortController | null>(null);
-  const chatController = useRef<AbortController | null>(null);
   const currentPlan: VideoPlan = { directions, ruleIds, exampleIds, trendIds, personaId };
   const save = (value: StudioDraft, customReferences = draft.customReferences) =>
     writeGeneratorStorage(storageKey, JSON.stringify({ directions: value.directions, exampleIds: value.exampleIds, trendIds: value.trendIds, personaId: value.personaId ?? null, customReferences }));
@@ -119,27 +142,21 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     return () => { clearTimeout(timer); controller.abort(); };
   }, [attempt, enabled, optionsKey, planEndpoint]);
 
-  useEffect(() => () => chatController.current?.abort(), []);
-
   function stopPlanning() {
-    chatController.current?.abort();
-    chatController.current = null;
-    setThinking(false);
-    const finished = new Date().toISOString();
-    setPlanningTime(time => time && { ...time, finished });
-    setStopped(true);
+    const { controller, planningTime } = getActivity();
+    controller?.abort();
+    updateActivity({
+      controller: undefined, stopped: true,
+      planningTime: planningTime && { ...planningTime, finished: new Date().toISOString() },
+    });
   }
 
   async function talk(message: string, attachments: VideoChatAttachment[] = [], applyPlan?: (plan: VideoPlan) => void) {
-    if (!enabled || chatController.current || (!message.trim() && !attachments.length)) return;
+    if (!enabled || getActivity().controller || (!message.trim() && !attachments.length)) return;
     const text = message.trim() || t(["Use the attached brief to draft a plan.", "请根据附件拟定生成计划。"]);
     const conversation: VideoChatMessage[] = [...messages.slice(-20), { role: "user", text, ...(attachments.length ? { attachments } : {}) }];
     setMessages(conversation);
-    setStopped(false);
-    setChatError("");
-    setRecommendation(undefined);
-    setReadyToReview(false);
-    setPlanningTime(undefined);
+    updateActivity({ stopped: false, chatError: "", recommendation: undefined, readyToReview: false, planningTime: undefined });
     if (!attachments.length && /^(?:(?:(?:请|帮我)\s*)?(?:直接\s*)?生成(?:剧本)?|(?:please )?generate(?: scripts)?)[。.!！]?$/i.test(text)) {
       setMessages([...conversation, { role: "assistant", text: t(["Review the current rules before generating.", "请确认当前规则，确认后即可生成。"]) }]);
       setReadyToReview(true);
@@ -156,10 +173,8 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       return;
     }
     const videoUrl = attachments.length ? undefined : videoExampleUrlInMessage(message);
-    setThinking(true);
-    if (!videoUrl) setPlanningTime({ started: new Date().toISOString() });
     const controller = new AbortController();
-    chatController.current = controller;
+    updateActivity({ controller, planningTime: videoUrl ? undefined : { started: new Date().toISOString() } });
     try {
       if (videoUrl) {
         const response = await fetch(customer ? "/script-lab/reviews" : "/ai-tools/script-lab/reviews", {
@@ -227,11 +242,12 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
         setMessages([...conversation, { role: "assistant", text: `${explanation} ${question}` }]);
       }
     } finally {
-      if (chatController.current === controller) {
-        chatController.current = null;
-        setThinking(false);
-        const finished = new Date().toISOString();
-        setPlanningTime(time => time && { ...time, finished });
+      const current = getActivity();
+      if (current.controller === controller) {
+        updateActivity({
+          controller: undefined,
+          planningTime: current.planningTime && { ...current.planningTime, finished: new Date().toISOString() },
+        });
       }
     }
   }
@@ -280,11 +296,8 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       setReadyToReview(true);
     },
     newConversation() {
-      chatController.current?.abort();
-      chatController.current = null;
-      setThinking(false);
-      setPlanningTime(undefined);
-      setStopped(false);
+      getActivity().controller?.abort();
+      updateActivity({ controller: undefined, planningTime: undefined, stopped: false });
       archiveConversation();
       setMessages([]);
       setRecommendation(undefined);
@@ -295,11 +308,8 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       setChatError("");
     },
     restoreConversation(entry: ArchivedChat) {
-      chatController.current?.abort();
-      chatController.current = null;
-      setThinking(false);
-      setPlanningTime(undefined);
-      setStopped(false);
+      getActivity().controller?.abort();
+      updateActivity({ controller: undefined, planningTime: undefined, stopped: false });
       archiveConversation();
       setMessages(entry.messages);
       setRecommendation(undefined);
@@ -526,12 +536,12 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
   const [text, setText] = useState("");
   const titleId = useId();
   const log = useRef<HTMLDivElement>(null);
-  const followLatest = useRef(false);
+  const followLatest = useRef(studio.thinking || Boolean(studio.planningTime));
   const engineName = studio.engine === "grok" ? "Grok Bot" : "AI Video";
   const labels = (ids: string[]) => ids.map(id => variableLabel(id) || id).join(" · ");
   const recommendation = studio.recommendation;
   useLayoutEffect(() => {
-    if (log.current) log.current.scrollTop = 0;
+    if (log.current) log.current.scrollTop = followLatest.current ? log.current.scrollHeight : 0;
   }, []);
   useEffect(() => {
     if (followLatest.current && log.current) log.current.scrollTop = log.current.scrollHeight;

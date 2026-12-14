@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { resolveWebhook } from "./script-lab-grok-store";
+import { resolvePersonaWebhook } from "./script-lab-persona-webhook";
 import { listScriptLabLibrary } from "./script-lab-rule-store";
 import { ruleCanBeSelected } from "./script-lab-rules";
 import { maxPlannedScripts, type VideoChatMessage, type VideoPlan } from "./script-lab-video-plan";
@@ -35,12 +35,11 @@ export async function suggestGrokPlan(input: VideoPlan & { messages: VideoChatMe
   const origin = process.env.NODE_ENV === "development"
     ? process.env.SCRIPT_LAB_GROK_PLAN_ORIGIN?.trim()
     : visibility === "public" ? `https://${SCRIPT_LAB_PUBLIC_HOST}` : SCRIPT_LAB_COMPANY_ORIGIN;
-  const key = process.env.GROK_BOT_WEBHOOK_KEY?.trim();
-  if (!origin || !key || !process.env.SCRIPT_LAB_CALLBACK_SECRET?.trim()) {
+  if (!origin || !process.env.SCRIPT_LAB_CALLBACK_SECRET?.trim()) {
     throw new Error("grok_plan_not_configured");
   }
   const callbackUrl = new URL("/api/script-lab/callback?mode=rule-recommendation", origin);
-  const webhook = resolveWebhook(input.personaId);
+  const { url: webhook, key } = await resolvePersonaWebhook(input.personaId, visibility);
   const { rules, dimensions } = await listScriptLabLibrary(visibility);
   const constraints = new Set(dimensions.filter(row => row.layer === "constraints").map(row => row.code));
   const catalog = rules.filter(row => !constraints.has(row.dimension) && ruleCanBeSelected(row))

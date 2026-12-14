@@ -10,6 +10,7 @@ ExecStart=/usr/bin/python3 /home/ubuntu/work/bintian/emw3-dashboard/scripts/scri
 Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
 Environment=SCRIPT_LAB_FFMPEG=/home/ubuntu/.local/share/script-lab/top-ads-worker/ffmpeg
 ExecStart=/usr/bin/python3 /home/ubuntu/work/bintian/emw3-dashboard/scripts/script-lab/refresh-weekly-viral-metrics.py
+ExecStart=-/usr/bin/timeout 120 /bin/sh /home/ubuntu/work/bintian/emw3-dashboard/scripts/script-lab/prepare-weekly-yt-dlp.sh
 ExecStart=/home/ubuntu/work/emw3-anc/bluevua/.local/markitdown-venv/bin/python /home/ubuntu/work/bintian/emw3-dashboard/scripts/script-lab/analyze-weekly-viral-videos.py
 TimeoutStartSec=65min
 UMask=0077

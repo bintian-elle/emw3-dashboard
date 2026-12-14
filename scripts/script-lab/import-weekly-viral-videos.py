@@ -57,6 +57,8 @@ def read_batch(content, batch=None):
 
 
 def publish(rows):
+    if not rows:
+        raise ValueError("Cannot replace the current weekly batch with an empty batch")
     data = json.dumps(rows, ensure_ascii=False).encode().hex()
     sql = f"""
 BEGIN;
@@ -71,8 +73,8 @@ WITH incoming AS (
     checked_at=excluded.checked_at, expires_at=excluded.expires_at
   RETURNING id
 )
-UPDATE script_lab.trend_references AS old SET expires_at=now()
-WHERE old.id LIKE 'viral-format:%' AND old.expires_at>now()
+DELETE FROM script_lab.trend_references AS old
+WHERE old.id LIKE 'viral-format:%'
   AND NOT EXISTS (SELECT 1 FROM saved WHERE saved.id=old.id);
 COMMIT;
 """

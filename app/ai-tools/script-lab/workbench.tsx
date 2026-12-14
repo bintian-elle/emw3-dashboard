@@ -112,10 +112,11 @@ export function ScriptLabShell({ publicView, children }: { publicView: boolean; 
   );
 }
 
-export default function ScriptLabWorkbench({ project, publicView, canManageRules, section, ruleSourceUrl, selectionScope = "guest", projectLoading = false }: {
+export default function ScriptLabWorkbench({ project, publicView, canManageRules, canConfigurePersonaWebhook, section, ruleSourceUrl, selectionScope = "guest", projectLoading = false }: {
   project?: ScriptLabProject;
   publicView: boolean;
   canManageRules: boolean;
+  canConfigurePersonaWebhook?: boolean;
   section: ScriptLabSection;
   ruleSourceUrl?: string;
   selectionScope?: string;
@@ -133,7 +134,7 @@ export default function ScriptLabWorkbench({ project, publicView, canManageRules
     {section === "generator" && <ScriptGenerator customer={publicView} canManage={canManageRules} pending={projectLoading} selectionScope={selectionScope} t={t} />}
 
     {!projectLoading && section === "examples" && <ExcellentExamples customer={publicView} canManage={canManageRules} t={t} />}
-    {!projectLoading && section === "persona" && <PersonaGenerator customer={publicView} canManage={canManageRules} t={t} language={language} selectionScope={selectionScope} />}
+    {!projectLoading && section === "persona" && <PersonaGenerator customer={publicView} canManage={canManageRules} canConfigureWebhook={canConfigurePersonaWebhook} t={t} language={language} selectionScope={selectionScope} />}
     {!projectLoading && section === "rules" && <RuleLibrary customer={publicView} canManage={canManageRules} sourceUrl={ruleSourceUrl} t={t} />}
 
     {!projectLoading && section === "trends" && <TrendReferences customer={publicView} canManage={canManageRules} t={t} />}
