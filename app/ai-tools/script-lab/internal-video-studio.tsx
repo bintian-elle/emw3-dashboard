@@ -22,11 +22,11 @@ import styles from "./internal-video-studio.module.css";
 type Translate = (value: LocalizedText) => string;
 type PlanningEngine = "grok" | "chatgpt";
 type RuleRecommendation = { enableRuleIds: string[]; disableRuleIds: string[]; count?: number };
+type PlanReview = { kind: "idle" | "ready" } | { kind: "recommendation"; recommendation: RuleRecommendation };
+const idleReview: PlanReview = { kind: "idle" };
 type PlanningTime = { started: string; finished?: string };
 type ChatActivity = {
   controller?: AbortController;
-  recommendation?: RuleRecommendation;
-  readyToReview?: boolean;
   engine?: PlanningEngine;
   planningTime?: PlanningTime;
   stopped?: boolean;
@@ -42,7 +42,13 @@ function subscribeChatActivity(listener: () => void) {
 }
 
 type Selections = { exampleIds: string[]; trendIds: string[] };
-type ArchivedChat = { id: string; at: string; messages: VideoChatMessage[]; plan: VideoPlan; jobId?: string };
+type ArchivedChat = { id: string; at: string; messages: VideoChatMessage[]; plan: VideoPlan; jobId?: string; review?: PlanReview };
+function legacyPlanReview(messages: VideoChatMessage[], jobId?: string): PlanReview {
+  // Earlier conversations persisted only the transcript, so the exact suggested
+  // rule changes cannot be restored. Let the user review the saved selections.
+  return messages.at(-1)?.role === "assistant" && !jobId ? { kind: "ready" } : idleReview;
+}
+
 type StudioDraft = Omit<VideoPlan, "ruleIds" | "personaId"> & { personaId?: string | null; customReferences?: (keyof Selections)[] };
 const noReferences: Selections = { exampleIds: [], trendIds: [] };
 const defaultPersona = { id: "ellie-brooks", name: "Ellie Brooks" };
@@ -81,6 +87,14 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
   const history = parseStored<ArchivedChat[]>(useGeneratorStorage(historyKey)) ?? [];
   const setMessages = (next: VideoChatMessage[]) => writeGeneratorStorage(messageKey, JSON.stringify(next));
   const conversationKey = `${storageKey}:conversation-id`;
+  const reviewKey = `${storageKey}:review`;
+  const conversationId = useGeneratorStorage(conversationKey);
+  const savedReview = parseStored<PlanReview>(useGeneratorStorage(reviewKey));
+  const archivedConversation = history.find(entry => entry.id === conversationId);
+  const review = savedReview ?? archivedConversation?.review ?? legacyPlanReview(messages, archivedConversation?.jobId);
+  const recommendation = review.kind === "recommendation" ? review.recommendation : undefined;
+  const readyToReview = review.kind === "ready";
+  const setReview = (next: PlanReview) => writeGeneratorStorage(reviewKey, JSON.stringify(next));
   const deletedConversationKey = `${historyKey}:deleted-active`;
 
   function archiveConversation(plan = currentPlan, jobId?: string) {
@@ -88,24 +102,26 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     if (!transcript.length) return;
     const at = new Date().toISOString();
     const id = readGeneratorStorage(conversationKey) || globalThis.crypto?.randomUUID?.() || at;
+    if (jobId) setReview(idleReview);
     if (id === readGeneratorStorage(deletedConversationKey)) return;
     const archived = parseStored<ArchivedChat[]>(readGeneratorStorage(historyKey)) ?? [];
     const previous = archived.find(entry => entry.id === id);
-    const entry = { id, at: previous?.at ?? at, messages: transcript, plan: jobId ? plan : previous?.jobId ? previous.plan : plan,
-      jobId: jobId ?? previous?.jobId };
+    const saved = jobId ? idleReview : parseStored<PlanReview>(readGeneratorStorage(reviewKey)) ?? review;
+    const entry = { id, at: previous?.at ?? at, messages: transcript,
+      plan: !jobId && previous?.jobId && saved.kind === "idle" ? previous.plan : plan,
+      jobId: jobId ?? previous?.jobId, review: saved };
     writeGeneratorStorage(historyKey, JSON.stringify([entry, ...archived.filter(row => row.id !== id)].slice(0, 25)));
     writeGeneratorStorage(conversationKey, id);
   }
   const getActivity = () => chatActivities.get(messageKey) ?? idleActivity;
   const activity = useSyncExternalStore(subscribeChatActivity, getActivity, () => idleActivity);
-  const { recommendation, readyToReview = false, engine = "grok", planningTime, stopped = false, chatError = "" } = activity;
+  const { engine = "grok", planningTime, stopped = false, chatError = "" } = activity;
   const thinking = Boolean(activity.controller);
   function updateActivity(patch: Partial<ChatActivity>) {
     chatActivities.set(messageKey, { ...getActivity(), ...patch });
     for (const listener of chatActivityListeners) listener();
   }
-  const setRecommendation = (value?: RuleRecommendation) => updateActivity({ recommendation: value });
-  const setReadyToReview = (value: boolean) => updateActivity({ readyToReview: value });
+  const setRecommendation = (recommendation: RuleRecommendation) => setReview({ kind: "recommendation", recommendation });
   const setEngine = (value: PlanningEngine) => updateActivity({ engine: value });
   const setChatError = (value: string) => updateActivity({ chatError: value });
   const optionsController = useRef<AbortController | null>(null);
@@ -155,11 +171,13 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     if (!enabled || getActivity().controller || (!message.trim() && !attachments.length)) return;
     const text = message.trim() || t(["Use the attached brief to draft a plan.", "请根据附件拟定生成计划。"]);
     const conversation: VideoChatMessage[] = [...messages.slice(-20), { role: "user", text, ...(attachments.length ? { attachments } : {}) }];
+    setReview(idleReview);
     setMessages(conversation);
-    updateActivity({ stopped: false, chatError: "", recommendation: undefined, readyToReview: false, planningTime: undefined });
+    updateActivity({ stopped: false, chatError: "", planningTime: undefined });
     if (!attachments.length && /^(?:(?:(?:请|帮我)\s*)?(?:直接\s*)?生成(?:剧本)?|(?:please )?generate(?: scripts)?)[。.!！]?$/i.test(text)) {
       setMessages([...conversation, { role: "assistant", text: t(["Review the current rules before generating.", "请确认当前规则，确认后即可生成。"]) }]);
-      setReadyToReview(true);
+      setReview({ kind: "ready" });
+      archiveConversation();
       return;
     }
     const previous = messages.at(-1);
@@ -168,7 +186,8 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       setMessages([...conversation, { role: "assistant", text: direct.reply }]);
       if (direct.kind === "plan") {
         applyPlan?.(direct.plan);
-        setReadyToReview(true);
+        setReview({ kind: "ready" });
+        archiveConversation(direct.plan);
       }
       return;
     }
@@ -219,6 +238,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
         });
       } else if (result.kind !== "question") throw new Error("invalid_ai_plan");
       setMessages([...conversation, { role: "assistant", text: result.reply }]);
+      if (result.kind !== "question") archiveConversation(proposal);
     } catch (error) {
       if (controller.signal.aborted) return;
       const code = error instanceof Error ? error.message : "";
@@ -278,6 +298,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
     },
     resolveRecommendation(accept: boolean, applyPlan: (plan: VideoPlan) => void) {
       if (!recommendation) return;
+      let plan = currentPlan;
       if (accept) {
         const removed = new Set(recommendation.disableRuleIds);
         const next = { ...currentPlan,
@@ -291,17 +312,17 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
           }));
         }
         applyPlan(next);
+        plan = next;
       }
-      setRecommendation(undefined);
-      setReadyToReview(true);
+      setReview({ kind: "ready" });
+      archiveConversation(plan);
     },
     newConversation() {
       getActivity().controller?.abort();
       updateActivity({ controller: undefined, planningTime: undefined, stopped: false });
       archiveConversation();
       setMessages([]);
-      setRecommendation(undefined);
-      setReadyToReview(false);
+      setReview(idleReview);
       writeGeneratorStorage(conversationKey, "");
       save({ ...currentPlan, directions: [defaultDirection] });
       setInvalidCount(undefined);
@@ -312,8 +333,7 @@ export function useInternalVideoStudio({ enabled, customer, scope, rules, ruleId
       updateActivity({ controller: undefined, planningTime: undefined, stopped: false });
       archiveConversation();
       setMessages(entry.messages);
-      setRecommendation(undefined);
-      setReadyToReview(false);
+      setReview(entry.review ?? legacyPlanReview(entry.messages, entry.jobId));
       writeGeneratorStorage(conversationKey, entry.id);
       setChatError("");
       return entry.plan;
@@ -582,7 +602,7 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
         </div>
         <div className={styles.actions}>
           <button type="button" className={buttons.secondary} disabled={disabled} onClick={() => studio.resolveRecommendation(false, onAdopt)}>{t(["Reject", "拒绝建议"])}</button>
-          <button type="button" className={buttons.primary} disabled={disabled} onClick={() => studio.resolveRecommendation(true, onAdopt)}>{t(["Apply changes", "确认调整"])}</button>
+          <button type="button" className={buttons.primary} disabled={disabled} onClick={() => studio.resolveRecommendation(true, onAdopt)}>{t(["Confirm rules", "确认规则"])}</button>
         </div>
       </div>}
       {studio.readyToReview && <div className={styles.proposal}>
@@ -591,7 +611,7 @@ export function InternalVideoChat({ studio, t, disabled, freshConversation, onAd
           <p>{labels([...new Set([...studio.currentPlan.ruleIds, ...studio.currentPlan.directions.flatMap(group => group.ruleIds)])]) || t(["No variables selected", "本轮未选变量"])}</p>
         </div>
         <div className={styles.actions}>
-          <button type="button" className={buttons.primary} disabled={disabled || !studio.validCount} onClick={() => onReview(studio.currentPlan)}>{t(["Review and generate", "查看规则并生成"])}</button>
+          <button type="button" className={buttons.primary} disabled={disabled || !studio.validCount} onClick={() => onReview(studio.currentPlan)}>{t(["Review, edit and generate", "确认编辑并生成"])}</button>
         </div>
       </div>}
       {activity}
