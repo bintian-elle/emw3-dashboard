@@ -8,13 +8,22 @@ function shift(value:string,days:number){const d=date(value);d.setUTCDate(d.getU
 // Preserve the dashboard's existing period calculations when matching labels.
 export function edmRangeFor(label:string,today:string):DateRange{
  const weekday=(date(today).getUTCDay()+6)%7;
- if(label==="Last Week (Tue–Mon)"){const end=shift(today,-weekday);return {start:shift(end,-6),end};}
+ if(label==="Last Week (Tue–Mon)"){const end=shift(today,-(weekday||7));return {start:shift(end,-6),end};}
  if(label==="Week-to-date")return {start:shift(today,-weekday),end:today};
  if(label==="Month-to-date")return {start:`${today.slice(0,7)}-01`,end:today};
  if(label==="Last 7 days")return {start:shift(today,-7),end:today};
  if(label==="Last 30 days")return {start:shift(today,-30),end:today};
  if(label==="Last 90 days")return {start:shift(today,-90),end:today};
  return {start:`${today.slice(0,4)}-01-01`,end:today};
+}
+export function edmDefaultWeek(now:Date):DateRange{
+ const parts=new Intl.DateTimeFormat("en-CA",{
+  timeZone:"America/New_York",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hourCycle:"h23",
+ }).formatToParts(now);
+ const values=Object.fromEntries(parts.map(part=>[part.type,part.value]));
+ const today=`${values.year}-${values.month}-${values.day}`;
+ const beforeTuesdayCutoff=date(today).getUTCDay()===2&&Number(values.hour)*60+Number(values.minute)<330;
+ return edmRangeFor("Last Week (Tue–Mon)",beforeTuesdayCutoff?shift(today,-1):today);
 }
 export const isRelativeComparison=(label:string)=>label==="Previous period"||label==="Previous year";
 export function edmCompareRange(range:DateRange,kind:string,today?:string):DateRange{

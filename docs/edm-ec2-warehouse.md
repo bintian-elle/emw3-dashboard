@@ -19,7 +19,7 @@ The normal refresh revisits the last 14 complete days for attribution updates, e
 
 Failure after the retry sends a sanitized domain-level reason to the existing owner DM. Recovery is sent only after all five domains succeed and remains pending if Slack delivery fails. Startup/timeouts receive the existing systemd fallback alert, deduplicated against a notice the collector already delivered.
 
-The existing EDM bilingual Insights task runs at **05:30 America/New_York**, after both data attempts. It checks all five coverage receipts before requesting analysis; incomplete data leaves existing Insights intact. This migration does not regenerate the existing AI reports.
+The existing EDM bilingual Insights task runs at **Tuesday at 05:15 America/New_York**, after both data attempts. The dashboard defaults to the new period at 05:30 Eastern and reads published weekly Insights on page load. Tuesday hourly checks reuse the published report and allow retries if collection or generation fails. The task checks all five coverage receipts before requesting analysis; incomplete data leaves existing Insights intact. This migration does not regenerate the existing AI reports.
 
 Private operational state is `.state/edm-refresh/status.json`; extraction receipts are `edm_refresh_coverage` and `edm_refresh_runs` in the local warehouse. Only successful collection advances the completeness date. Database credentials, state, data and environment backups are excluded from Git.
 

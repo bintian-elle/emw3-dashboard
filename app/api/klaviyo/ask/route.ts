@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { existingInsightContext } from '@/lib/ai-job-queue';
-import { cachedAiInsight, loadAiDetails, loadDashboard, saveBilingualAiInsight, updateCachedAiInsight, type DashboardRequest } from "@/lib/klaviyo-dashboard";
+import { accountToday, dataUpdatedThrough as edmFreshness, cachedAiInsight, loadAiDetails, loadDashboard, saveBilingualAiInsight, updateCachedAiInsight, type DashboardRequest } from "@/lib/klaviyo-dashboard";
 import { buildPerformanceIntelligence, parseAiInsightResponse, validateAiInsightClaims } from "@/lib/klaviyo-analytics";
 import { askCodex, AiJobPending, CodexBridgeError, generateEdmCodexInsights } from "@/lib/codex-bridge";
 
 import { currentSiteUser } from "@/lib/current-site-user";
 
-type AskRequest=DashboardRequest&{question?:string;mode?:"question"|"summary";debug?:boolean};
+type AskRequest=DashboardRequest&{question?:string;mode?:"question"|"summary";debug?:boolean;cacheOnly?:boolean};
 
 function valid(range:DashboardRequest["range"]){const start=Date.parse(`${range?.start}T00:00:00Z`),end=Date.parse(`${range?.end}T00:00:00Z`);return Number.isFinite(start)&&Number.isFinite(end)&&end>=start&&(end-start)/86_400_000<365}
 
@@ -20,8 +20,16 @@ export async function POST(request:Request){
   const question=String(input.question||"").trim();
   if(mode==="question"&&(!question||question.length>500))return NextResponse.json({error:"Enter a question of no more than 500 characters."},{status:400});
   if(!valid(input.range)||!valid(input.comparison))return NextResponse.json({error:"Select a valid date range of no more than 365 days."},{status:400});
+  const weeklySummary=mode==="summary"&&input.presetLabel==="Last Week (Tue–Mon)";
+  if(weeklySummary&&input.range.end>=accountToday("America/New_York")){
+   return NextResponse.json({error:"The weekly EDM reporting period has not closed."},{status:409});
+  }
   if(mode==="summary"&&!input.debug){const cached=await cachedAiInsight(input);if(cached){const normalized=parseAiInsightResponse(JSON.stringify(cached.insights));if(normalized){if(!Array.isArray((cached.insights as Partial<typeof normalized>).suggested_questions)||(cached.insights as Partial<typeof normalized>).suggested_questions?.length!==4)await updateCachedAiInsight(input,normalized);return NextResponse.json({...cached,insights:normalized,cached:true})}}}
 
+  if(mode==="summary"&&input.cacheOnly)return NextResponse.json({unavailable:true});
+  if(weeklySummary&&await edmFreshness()<input.range.end){
+   return NextResponse.json({error:"Weekly EDM data is still processing."},{status:503});
+  }
   const persisted=mode==='summary'?await existingInsightContext(input):undefined;
   const loaded=persisted?null:await Promise.all([loadDashboard(input),loadAiDetails(input)]);
   const context=persisted||(buildPerformanceIntelligence(loaded![0],loaded![1]) as Record<string,unknown>);
