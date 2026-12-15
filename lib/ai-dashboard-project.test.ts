@@ -31,3 +31,21 @@ test('native EDM totals and channel breakdowns work without inventing daily part
  const overview=await runWithDashboardProject('biceek',()=>querySnapshot({source:'edm',groupBy:'overview',...range}));assert.equal(overview.rows[0].revenue,119.01);const channel=await runWithDashboardProject('biceek',()=>querySnapshot({source:'edm',groupBy:'channel',...range}));assert.equal(channel.rows[0].label,'Email');assert.equal(channel.rows[0].revenue,119.01);const daily=await runWithDashboardProject('biceek',()=>querySnapshot({source:'edm',groupBy:'day',...range}));assert.equal(daily.rows.length,7);assert.equal(daily.rows[0].revenue,null);
  }finally{if(old===undefined)delete process.env.AI_DASHBOARD_PROJECTS_DIR;else process.env.AI_DASHBOARD_PROJECTS_DIR=old;await rm(directory,{recursive:true,force:true});}
 });
+
+test('verified no-delivery Meta coverage publishes zero traffic without accepting incomplete data',async()=>{
+ const directory=await mkdtemp(path.join(os.tmpdir(),'builder-empty-meta-'));
+ const old=process.env.AI_DASHBOARD_PROJECTS_DIR;
+ process.env.AI_DASHBOARD_PROJECTS_DIR=directory;
+ const range={start:'2026-12-08',end:'2026-12-14'};
+ try{
+  const root=path.join(directory,'biceek','overview');await mkdir(root,{recursive:true});
+  const file=path.join(root,'meta_ads-empty.json');
+  const snapshot={project:'biceek',source:'meta_ads',accountRef:'meta-ads.biceek',identityVerified:true,...range,sourceStatus:'empty',coverage:{complete:true},status:'ready',complete:true,currency:'USD',timezone:'America/New_York',fetchedAt:'2026-12-15T10:00:00Z',origin:'test',rows:[]};
+  await writeFile(file,JSON.stringify(snapshot));
+  assert.deepEqual((await projectReadiness('biceek',range)).sources,['meta_ads']);
+  const result=await runWithDashboardProject('biceek',()=>querySnapshot({source:'meta_ads',groupBy:'overview',...range}));
+  assert.equal(result.rows[0].spend,0);
+  await writeFile(file,JSON.stringify({...snapshot,coverage:{complete:false}}));
+  assert.deepEqual((await projectReadiness('biceek',range)).sources,[]);
+ }finally{if(old===undefined)delete process.env.AI_DASHBOARD_PROJECTS_DIR;else process.env.AI_DASHBOARD_PROJECTS_DIR=old;await rm(directory,{recursive:true,force:true});}
+});

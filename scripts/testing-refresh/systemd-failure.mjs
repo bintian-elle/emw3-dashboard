@@ -26,7 +26,7 @@ if(phase){
 if(Number.isFinite(startedAt)&&failureAlreadyReported(service,state,startedAt))process.exit(0);
 const invocation=properties.InvocationID||properties.ExecMainStartTimestamp;
 if(!invocation)throw Error('Could not identify failed task invocation');
-const key=createHash('sha256').update(`${service}:${invocation}`).digest('hex');
+let key=createHash('sha256').update(`${service}:${invocation}`).digest('hex');
 const folder=path.resolve('.state/testing-refresh/systemd-notices');await mkdir(folder,{recursive:true,mode:0o700});
 const marker=path.join(folder,key);
 try{await readFile(marker);process.exit(0);}catch(error){if(error.code!=='ENOENT')throw error;}
@@ -37,8 +37,13 @@ if(service==='dashboard-builder-weekly.service'&&Number.isFinite(startedAt)){
   details=dashboardWeeklyFailureDetails(log);
  }catch{/* Keep the generic notification when the journal is unavailable. */}
 }
+if(service==='dashboard-builder-weekly.service'&&details){
+ // The same project/range failure can recur on each automatic retry.
+ key=createHash('sha256').update(`${service}:${details}`).digest('hex');
+ try{await readFile(path.join(folder,key));process.exit(0);}catch(error){if(error.code!=='ENOENT')throw error;}
+}
 if(service==='emw3-website-tracking-cache.service'){
  try{details=trackingFailureDetails(JSON.parse(await readFile(path.join(trackingNoticeDirectory(),'status.json'),'utf8')),startedAt);}catch{/* A crash before state persistence still gets the generic alert. */}
 }
 await notifyTesting(failureMessage(service,properties.Result)+(details?`\n失败范围与原因：\n${details}`:''));
-await writeFile(marker,new Date().toISOString(),{mode:0o600,flag:'wx'});
+await writeFile(path.join(folder,key),new Date().toISOString(),{mode:0o600,flag:'wx'});

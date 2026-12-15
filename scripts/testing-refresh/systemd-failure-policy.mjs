@@ -13,7 +13,7 @@ export const monitoredTasks={
 export function failureAlreadyReported(service,state,startedAt=0){
  const afterStart=value=>!!value&&(!startedAt||Date.parse(value)>=startedAt);
  if(service==='emw3-edm-refresh.service')return afterStart(state.updatedAt)&&((state.attempts===1&&!state.success&&!!state.outcomes)||afterStart(state.failureSentAt));
- if(service==='emw3-content-testing-reports.service'||service==='emw3-concluded-tests.service')return !!state.error&&afterStart(state.failureSent);
+ if(service==='emw3-content-testing-reports.service'||service==='emw3-concluded-tests.service')return !!state.error&&(afterStart(state.failureSent)||(service==='emw3-content-testing-reports.service'&&!!state.failureSent&&/^Error: Waiting for updated channel data:/.test(state.error)));
  if(service==='emw3-testing-data-refresh.service'||service==='emw3-testing-google-refresh.service'){
   const failed=Object.entries(state.items??{}).filter(([,item])=>item.error&&!item.success);
   return failed.length>0&&failed.every(([key])=>afterStart(state.notifiedKeys?.[key]));
